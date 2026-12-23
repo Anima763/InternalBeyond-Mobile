@@ -1,0 +1,7 @@
+{
+  "name": "ib-butler",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [{ "binding": "KV", "id": "00000000000000000000000000000000" }]
+}

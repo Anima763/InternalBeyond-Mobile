@@ -24,3 +24,18 @@ self.addEventListener('fetch',function(e){
   }
   e.respondWith(withTimeout(net,ASSET_TIMEOUT).catch(function(){return caches.match(e.request,{ignoreSearch:true}).then(function(m){if(m)return m;throw new Error('offline')})}));
 });
+/* 管家推送：TA 决定找你时弹通知；点开直达对话 */
+self.addEventListener('push',function(e){
+  var d={};try{d=e.data.json()}catch(x){}
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(d.title||'IB',{body:d.body||'',icon:'./icon-192.png',badge:'./icon-192.png',data:{route:d.route||''}}),
+    self.clients.matchAll({type:'window'}).then(function(cs){cs.forEach(function(c){c.postMessage({ibButler:1})})})
+  ]));
+});
+self.addEventListener('notificationclick',function(e){
+  e.notification.close();var route=(e.notification.data&&e.notification.data.route)||'';
+  e.waitUntil(self.clients.matchAll({type:'window'}).then(function(cs){
+    if(cs.length){cs[0].postMessage({ibButler:1,route:route});return cs[0].focus()}
+    return self.clients.openWindow('./'+(route?'?ibgo='+encodeURIComponent(route):''));
+  }));
+});
