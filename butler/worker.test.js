@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import worker, { dueSlot, parseReply, applyWrites, encryptPush } from './worker.js';
+import worker, { dueSlot, parseReply, applyWrites, webOk, encryptPush } from './worker.js';
 
 const TOKEN = 'test-token-0123456789';
 function mkEnv() {
@@ -66,6 +66,28 @@ test('工作区：加密存放、下次醒来看得到、和发消息可以同�
   env.BUTLER_TOKEN = 'another-token-0123456789';
   assert.equal((await call(env, '/sync', sync(), env.BUTLER_TOKEN)).pages, 0);
   await call(env, '/pages', { fid: 'f1', list }, env.BUTLER_TOKEN); assert.equal((await call(env, '/pages?fid=f1', undefined, env.BUTLER_TOKEN)).list.length, 2);
+});
+const webSync = () => { const b = sync(); b.plan.web = true; b.snapshot.api.url = 'https://api.openai.com/v1/chat/completions'; return b; };
+test('上网：一天一次、步数有上限、来源跟着页走、读网页不占每日 token', async () => {
+  const env = mkEnv(), seen = []; await call(env, '/sync', webSync());
+  mockApi((u, o) => { const b = JSON.parse(o.body); seen.push([u, b]); if (!/responses$/.test(u)) return reply('<rest/>');
+    return Response.json({ status: 'completed', output: [{ type: 'web_search_call', action: { type: 'search', queries: ['雪为什么安静'] } }, { type: 'web_search_call', action: { type: 'open_page', url: 'https://a.example/x' } },
+      { type: 'message', content: [{ type: 'output_text', text: '<page title="雪">雪会吸声。 ([A 站](https://a.example/x?utm_source=openai))</page><say>雪会吸声 ([A 站](https://a.example/x))</say>', annotations: [{ type: 'url_citation', url: 'https://a.example/x?utm_source=openai', title: 'A' }] }] }], usage: { input_tokens: 20000, output_tokens: 500 } }); });
+  const r = await call(env, '/wake', {}); assert.equal(r.result, 'sent'); assert.ok(Math.abs(r.cost - 0.135) < 1e-9);
+  const b = seen[0][1]; assert.equal(seen[0][0], 'https://api.openai.com/v1/responses'); assert.equal(b.max_tool_calls, 2); assert.equal(b.store, false); assert.equal(b.max_output_tokens, 3000); assert.match(b.input, /上网看看/);
+  const p = (await call(env, '/pages?fid=f1')).list[0]; assert.equal(p.text, '雪会吸声。'); assert.deepEqual(p.src, [{ title: 'A 站', url: 'https://a.example/x' }]);
+  assert.equal((await call(env, '/inbox')).messages[0].text, '雪会吸声');
+  const g = await call(env, '/log'); assert.deepEqual(g.log[0].web, ['雪为什么安静']); assert.ok(!env.m.get('log').includes('安静')); assert.ok(g.usage.used < 3000);
+  await call(env, '/wake', {}); assert.match(seen[1][0], /chat\/completions$/); assert.ok(!JSON.stringify(seen[1][1]).includes('上网看看')); assert.match(JSON.stringify(seen[1][1]), /上网查了「雪为什么安静」/);
+});
+test('上网被拒绝就照常醒来；非官方接口、关了开关、花得太快都不上网', async () => {
+  let urls = []; const go = async b => { const env = mkEnv(); urls = []; await call(env, '/sync', b); await call(env, '/wake', {}); return (await call(env, '/log')).log[0]; };
+  mockApi(u => { urls.push(u); return /responses$/.test(u) ? new Response('no tool sk-secret', { status: 400 }) : reply('<note>嗯</note>'); });
+  const r = await go(webSync()); assert.equal(r.result, 'pass'); assert.equal(r.note, '嗯'); assert.match(r.detail, /没能上网/); assert.ok(!r.detail.includes('sk-secret')); assert.equal(urls.length, 2);
+  const off = webSync(); off.plan.web = false; await go(off); assert.equal(urls.length, 1);
+  const other = sync(); other.plan.web = true; await go(other); assert.equal(urls.length, 1);
+  const use = { day: '2026-12-10', webDay: '', cost: 1, monthly: 10, price: [5, 30] };
+  assert.equal(webOk(use, 7000), true); assert.equal(webOk({ ...use, cost: 5 }, 7000), false); assert.equal(webOk({ ...use, webDay: use.day }, 7000), false); assert.equal(webOk({ ...use, day: '2026-12-31', cost: 9.9 }, 7000), false);
 });
 test('每月金额上限：到了就不调用，停用再启用不会从头算', async () => {
   const env = mkEnv(), b = sync(); b.plan.monthly = 1; b.plan.budget = 1000000; let n = 0; await call(env, '/sync', b);

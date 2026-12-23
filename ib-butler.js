@@ -4,7 +4,7 @@
 (function(){'use strict';
 var LS='ib_butler',S=load(),busy=false,lastPull=0;
 function load(){var o={};try{o=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){}
-  return Object.assign({on:false,url:'',token:'',fid:'',times:['10:00','21:30'],since:0,mark:'',syncAt:0,seen:[],logAt:0,wk:[],budget:40000,monthly:10,price:[5,30],pgDirty:false},o)}
+  return Object.assign({on:false,url:'',token:'',fid:'',times:['10:00','21:30'],since:0,mark:'',syncAt:0,seen:[],logAt:0,wk:[],budget:40000,monthly:10,price:[5,30],web:true,pgDirty:false},o)}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
 function el(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -32,7 +32,7 @@ async function sync(){
   var cfg=cfgOf(S.fid);if(!cfg)throw new Error('先选一位 TA');
   if(!cfg.apiKey)throw new Error('这位 TA 还没填 API Key');
   var snap=await snapshot(cfg);
-  var ret=await api('/sync',{plan:{on:true,times:S.times,tz:snap.tz,since:S.since,budget:S.budget,monthly:S.monthly,price:S.price},snapshot:snap});
+  var ret=await api('/sync',{plan:{on:true,times:S.times,tz:snap.tz,since:S.since,budget:S.budget,monthly:S.monthly,price:S.price,web:!!S.web},snapshot:snap});
   if(ret.pages===0){var mine=(await book()).by[cfg.id]||[];if(mine.length)await api('/pages',{fid:cfg.id,list:mine})}/* 停用过或换了新管家：把本机留着的工作区放回去 */
   var lm=await dbLastByFriend(cfg.id);S.mark=mark(cfg,(lm&&lm.timestamp)||0);S.syncAt=Date.now();save();return ret}
 function mark(cfg,ts){return [cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length].join('|')}
@@ -65,7 +65,7 @@ async function traces(){
     var id='msg_'+r.at+'_wk',cfg=cfgOf(r.fid||S.fid);if(!cfg)continue;/* 编号要以 msg_时间 开头：IB 按编号排先后 */
     var old=S.wk.find(function(x){return x[0]===k});if(old){await dbDelete('chatMessages',old[1]);S.wk=S.wk.filter(function(x){return x!==old})}
     if(r.result==='sent'&&!r.wrote)continue;S.wk=S.wk.concat([[k,id]]).slice(-20);
-    var line=hm(r.at)+' · '+outcome(r,cfgName(cfg)),am={id:id,role:'user',content:'[管家记录] '+line,friendId:cfg.id,timestamp:r.at,mark:{app:'butler',kind:'butler',label:line.slice(0,140),data:{key:k,at:r.at,result:r.result,note:r.note||'',wrote:r.wrote||[],tok:r.tok||0,model:r.model||''}}};
+    var line=hm(r.at)+' · '+outcome(r,cfgName(cfg)),am={id:id,role:'user',content:'[管家记录] '+line,friendId:cfg.id,timestamp:r.at,mark:{app:'butler',kind:'butler',label:line.slice(0,140),data:{key:k,at:r.at,result:r.result,note:r.note||'',wrote:r.wrote||[],web:r.web||[],tok:r.tok||0,model:r.model||''}}};
     await dbPut('chatMessages',am);show(cfg,am)}
   if(top!==S.logAt){S.logAt=top;save()}}
 /* ── 工作区：云端是正本，本机留一份（存在 apiSettings，跟着备份走） ── */
@@ -89,17 +89,18 @@ function paint(){
   var L=pagesNow();el('bkp-t').textContent=(cfgOf(S.fid)?cfgName(cfgOf(S.fid)):'TA')+'的工作区';el('bkp-x').style.display=L.length?'':'none';
   var open={};el('bkp').querySelectorAll('details[open]').forEach(function(d){open[d.dataset.id]=1});
   el('bkp-b').innerHTML=L.length?L.map(function(p){return '<details data-id="'+esc(p.id)+'"'+(open[p.id]?' open':'')+'><summary><b>'+esc(p.title)+'</b><i>'+when(p.at)+'</i></summary><div class="bkp-tx">'+esc(p.text)+'</div>'
+    +(p.src&&p.src.length?'<div class="bkp-src">来源'+p.src.filter(function(x){return /^https?:\/\//i.test(x.url)}).map(function(x){return '<a target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.title||x.url)+'</a>'}).join('')+'</div>':'')
     +(p.old&&p.old.length?'<details data-id="'+esc(p.id)+'_old"'+(open[p.id+'_old']?' open':'')+'><summary><i>改写前的旧稿（'+p.old.length+'）</i></summary>'+p.old.slice().reverse().map(function(o){return '<div class="bkp-tx"><i>'+when(o.at)+'</i>\n'+esc(o.text)+'</div>'}).join('')+'</details>':'')+'</details>'}).join('')
     :'<p class="hint" style="text-align:center;margin-top:30vh">还是空的。TA 醒来时想写东西，就会出现在这里。</p>'}
 async function openPages(){
   try{drawer(false)}catch(e){}
   if(!el('bkp')){var w=document.createElement('div');w.id='bkp';w.innerHTML='<div class="bkp-h"><button type="button" class="btn" id="bkp-c">关闭</button><b id="bkp-t"></b><button type="button" class="btn" id="bkp-x">导出</button></div><div id="bkp-b"></div>';document.body.appendChild(w);
     el('bkp-c').addEventListener('click',function(){w.remove()});
-    el('bkp-x').addEventListener('click',function(){downloadBlob(new Blob([pagesNow().reverse().map(function(p){return '# '+p.title+'\n\n'+when(p.at)+'\n\n'+p.text+(p.old||[]).map(function(o){return '\n\n> 旧稿 '+when(o.at)+'\n\n'+o.text}).join('')}).join('\n\n---\n\n')],{type:'text/markdown'}),'studio.md')})}
+    el('bkp-x').addEventListener('click',function(){downloadBlob(new Blob([pagesNow().reverse().map(function(p){return '# '+p.title+'\n\n'+when(p.at)+'\n\n'+p.text+(p.src&&p.src.length?'\n\n来源：\n'+p.src.map(function(x){return '- '+(x.title||'')+' '+x.url}).join('\n'):'')+(p.old||[]).map(function(o){return '\n\n> 旧稿 '+when(o.at)+'\n\n'+o.text}).join('')}).join('\n\n---\n\n')],{type:'text/markdown'}),'studio.md')})}
   await book();paint();if(S.on)pullPages().catch(function(){})}
 function hm(t){var d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
 function outcome(r,name){
-  var did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
+  var did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=(r.web?'，上网查了'+(r.web.map(function(q){return '「'+q+'」'}).join('')||'点东西'):'')+(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
   return r.result==='sent'?name+' 醒来，给你发了消息'+did+(r.detail?'（'+r.detail+'）':''):r.result==='pass'?name+' 醒来'+(did||'，休息了一会儿')+(r.detail?'（'+r.detail+'）':''):r.result==='budget'?'额度不够了，没有叫醒 '+name:'技术故障，没能叫醒 '+name+(r.detail?'：'+String(r.detail).slice(0,60):'')}
 function show(cfg,am){try{
   if(!_activeCfg||_activeCfg.id!==cfg.id||_activeThread||_msgs.some(function(x){return x.id===am.id}))return;
@@ -130,6 +131,7 @@ function card(){
    +'<div class="f-group" style="margin:12px 0 0"><label>每天最多用多少 token <span class="lb-note">（定时和手动一起算，不够就不叫醒）</span></label><input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>每月最多花多少 <span class="lb-note">（欧；只管自主活动，到了就停，下月再继续）</span></label><input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>模型单价 <span class="lb-note">（每 100 万 token：输入 输出，用来估算花费）</span></label><input type="text" id="bkr-price" placeholder="5 30"></div>'
+   +'<div class="tog" style="margin:14px 0 0"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">醒来时可以自己上网查东西，每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。用的是 OpenAI 官方接口自带的搜索，别家接口用不了。本月花得偏快时会先停上网。</div></div><div class="sw2" id="bkr-web"></div></div>'
    +'<p class="hint">会在设定时间后的几分钟内叫醒。改完上面的内容，点一次「保存并同步」。</p>'
    +'<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="bkr-save">保存并同步</button><button type="button" class="btn" id="bkr-push">开启手机通知</button><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button><button type="button" class="btn" id="bkr-log">唤醒记录</button><button type="button" class="btn" id="bkr-pages">工作区</button></div>'
    +'<p class="hint" id="bkr-st" style="margin-bottom:0;white-space:pre-line"></p></div>';
@@ -138,6 +140,7 @@ function card(){
     if(S.on){var gone=true;try{await pullPages();await api('/erase',{})}catch(e){gone=false;if(!await confirmDlg('云端没有响应（'+e.message+'）。只在本机停用的话，云端的管家可能还会继续叫醒 TA，资料也还在。确定只停用本机吗？','只停用本机'))return '没有停用。'}
       S.on=false;save();fill();return gone?'管家已停用，云端资料已删除。':'只停用了本机。要彻底停掉，请到 Cloudflare 删除这个 Worker 和它的 KV。'}
     return await enable()}));
+  el('bkr-web').addEventListener('click',function(){sw2(el('bkr-web'),!el('bkr-web').classList.contains('on'));say('上网的开关改了，点「保存并同步」生效。')});
   el('bkr-gen').addEventListener('click',run(async function(){
     if(S.on)throw new Error('管家正在使用中。要换密码，先停用管家');
     var t=Array.from(crypto.getRandomValues(new Uint8Array(24)),function(b){return ('0'+b.toString(16)).slice(-2)}).join('');el('bkr-token').value=t;S.token=t;save();
@@ -166,22 +169,23 @@ async function enable(){
   var budget=parseInt(el('bkr-budget').value.replace(/[,，\s]/g,''),10)||40000;if(budget<5000||budget>1000000)throw new Error('每日额度请填 5000 到 1000000 之间的数字');
   var monthly=parseFloat(el('bkr-monthly').value.replace(',','.'))||10;if(monthly<1||monthly>1000)throw new Error('每月上限请填 1 到 1000 之间的数字');
   var price=(el('bkr-price').value.match(/\d+(\.\d+)?/g)||['5','30']).map(Number);if(price.length!==2||!price.every(function(x){return x>0&&x<=1000}))throw new Error('单价请填两个数字，比如 5 30');
-  var was=S,ret,next=Object.assign({},S,{url:url,token:token,fid:fid,times:times,budget:budget,monthly:monthly,price:price});
+  var was=S,ret,next=Object.assign({},S,{url:url,token:token,fid:fid,times:times,budget:budget,monthly:monthly,price:price,web:el('bkr-web').classList.contains('on')});
   if(!S.on||String(times)!==String(S.times))next.since=Date.now();
   S=next;try{ret=await sync()}catch(e){S=was;throw e}
   S.on=true;save();fill();return '已同步。接下来每天 '+times.join('、')+' 会叫醒 '+cfgName(cfgOf(fid))+'。'+usageLine(ret,times.length,budget)}
 function usageLine(r,n,b){if(!r||!r.est)return '\n云端管家还是旧版，额度暂时不生效。';
   var max=r.est+r.outMax;return '\n每次最多约 '+max+' token，'+n+' 次最多约 '+max*n+'；每日上限 '+b+(max*n>b?'，后面几次可能因为额度不够而不叫醒。':'。')
+  +(r.web===undefined?'':r.web?'\n上网已开：上网的那次最多约 '+r.webCost.toFixed(2)+' 欧。':S.web?'\n上网没开：这位 TA 用的不是 OpenAI 官方接口。':'')
   +(r.usage&&r.maxCost?'\n每次最多约 '+r.maxCost.toFixed(2)+' 欧；本月自主活动约 '+r.usage.cost.toFixed(2)+' / '+r.usage.monthly+' 欧。':'')}
 function fill(){
-  sw2(el('bkr-on'),S.on);el('bkr-url').value=S.url;el('bkr-token').value=S.token;el('bkr-times').value=S.times.join(' ');el('bkr-budget').value=S.budget;el('bkr-monthly').value=S.monthly;el('bkr-price').value=S.price.join(' ');
+  sw2(el('bkr-on'),S.on);sw2(el('bkr-web'),S.web);el('bkr-url').value=S.url;el('bkr-token').value=S.token;el('bkr-times').value=S.times.join(' ');el('bkr-budget').value=S.budget;el('bkr-monthly').value=S.monthly;el('bkr-price').value=S.price.join(' ');
   el('bkr-fid').innerHTML=_cfgs.map(function(c){return '<option value="'+esc(c.id)+'"'+(c.id===S.fid?' selected':'')+'>'+esc(cfgName(c))+'</option>'}).join('');
   if(S.on&&S.syncAt)say('上次同步：'+new Date(S.syncAt).toLocaleString('zh-CN'))}
 
 /* ── 启动 ── */
 function start(){
   var st=document.createElement('style');st.textContent='.mark-line[data-id$="_wk"] span{white-space:normal;overflow:visible;text-align:center;line-height:1.6}'
-   +'#bkp{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--sheet);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:var(--tx)}.bkp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + var(--satR)) 14px 10px;border-bottom:1px solid var(--line)}.bkp-h b{flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bkp-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px calc(24px + var(--sab))}#bkp details{border-bottom:1px solid var(--line)}#bkp details details{border:0}#bkp summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 2px;cursor:pointer;list-style:none}#bkp summary::-webkit-details-marker{display:none}#bkp summary b{overflow-wrap:anywhere;font-weight:600}#bkp i{font-style:normal;font-size:.76rem;color:var(--tx2);flex:none}.bkp-tx{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:0 2px 18px;font-size:.94rem}';document.head.appendChild(st);
+   +'#bkp{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--sheet);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:var(--tx)}.bkp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + var(--satR)) 14px 10px;border-bottom:1px solid var(--line)}.bkp-h b{flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bkp-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px calc(24px + var(--sab))}#bkp details{border-bottom:1px solid var(--line)}#bkp details details{border:0}#bkp summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 2px;cursor:pointer;list-style:none}#bkp summary::-webkit-details-marker{display:none}#bkp summary b{overflow-wrap:anywhere;font-weight:600}#bkp i{font-style:normal;font-size:.76rem;color:var(--tx2);flex:none}.bkp-tx{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:0 2px 18px;font-size:.94rem}.bkp-src{font-size:.78rem;color:var(--tx2);padding:0 2px 16px}.bkp-src a{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}';document.head.appendChild(st);
   card();book().catch(function(){});
   window.addEventListener('ib-imported',function(){BK=null;S.pgDirty=true;book().catch(function(){})});
   var ic=document.querySelector('.dw-item[data-page="icode"]');if(ic){var it=document.createElement('div');it.className='dw-item';it.style.cssText='--dh:212';it.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 3.5v17M12 8h3.5M12 11.5h3.5"/></svg></span><span class="dw-en">Studio</span><span class="dw-cn">TA 的工作区</span>';it.addEventListener('click',openPages);ic.parentNode.insertBefore(it,ic)}
