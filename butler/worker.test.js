@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import worker, { dueSlot, parseReply, encryptPush } from './worker.js';
+import worker, { dueSlot, parseReply, applyWrites, encryptPush } from './worker.js';
 
 const TOKEN = 'test-token-0123456789';
 function mkEnv() {
@@ -35,11 +35,45 @@ test('到点判断：夏令时、跨零点、只叫一次、不补叫', () => {
   assert.equal(dueSlot({ ...p, on: false }, {}, at('2026-12-23T09:03:00Z')), null);
 });
 test('回复解析', () => {
-  assert.deepEqual(parseReply('<think>要不要 <pass/>？还是说吧</think>早').parts, ['早']);
-  assert.deepEqual(parseReply('<pass/>'), { parts: [], note: '' });
-  assert.deepEqual(parseReply('<pass>让你\n多睡会儿</pass>'), { parts: [], note: '让你 多睡会儿' });
-  assert.deepEqual(parseReply('一\n---\n二').parts, ['一', '二']);
+  const none = { parts: [], note: '', writes: [], next: 0 };
+  assert.deepEqual(parseReply('<think>要不要 <rest/>？还是说吧</think><say>早</say>').parts, ['早']);
+  assert.deepEqual(parseReply('<rest/>'), none); assert.deepEqual(parseReply('<pass/>'), none);
+  assert.equal(parseReply('<note>让你\n多睡会儿</note>').note, '让你 多睡会儿');
+  assert.deepEqual(parseReply('自言自语<say>一</say>\n<say>二</say>').parts, ['一', '二']);
+  assert.deepEqual(parseReply('<page title="雪">a <say>不是消息</say> b</page><page n="2" rewrite>新</page><next n="2"/>'), { ...none, next: 2, writes: [{ n: 0, title: '雪', rewrite: false, text: 'a <say>不是消息</say> b' }, { n: 2, title: '', rewrite: true, text: '新' }] });
+  assert.deepEqual(parseReply('<say>说到一', true).parts, []);                       // 截断的话不发
+  assert.equal(parseReply('<page n="1" rewrite>写到一', true).writes[0].rewrite, false);   // 截断的重写不盖旧稿
+  assert.throws(() => parseReply('没用标签的一段话'));
   assert.throws(() => parseReply('  '));
+});
+test('工作区：新开、续写、改写留旧稿、太长另起一页', () => {
+  const b = { list: [], next: 0 }, w = (o, t, next = 0) => applyWrites(b, [{ n: 0, title: '', rewrite: false, ...o }], next, t);
+  w({ title: '雪', text: '一' }, 1); w({ n: 1, text: '二' }, 2, 1); assert.equal(b.list[0].text, '一\n\n二'); assert.equal(b.next, 1);
+  assert.equal(w({ n: 1, rewrite: true, text: '三' }, 3)[0].how, 'rewrite'); assert.deepEqual(b.list[0].old, [{ at: 2, text: '一\n\n二' }]); assert.equal(b.next, 0);
+  w({ n: 1, text: 'x'.repeat(8000) }, 4); assert.equal(b.list[1].title, '雪（续）'); assert.equal(b.list[0].text, '三');
+  assert.equal(w({ n: 99, text: '页码写错' }, 5)[0].n, 3);
+});
+test('工作区：加密存放、下次醒来看得到、和发消息可以同时、换密码不卡同步', async () => {
+  const env = mkEnv(); let body; await call(env, '/sync', sync());
+  mockApi((u, o) => { body = o.body; return reply('<page title="雪的事">还没想完</page><say>早</say><note>写了会儿</note>'); });
+  assert.equal((await call(env, '/wake', {})).result, 'sent');
+  assert.ok(![...env.m.values()].some(v => /雪的事|还没想完|写了会儿/.test(v)));
+  const r = (await call(env, '/log')).log[0]; assert.deepEqual(r.wrote, [{ n: 1, title: '雪的事', how: 'new' }]); assert.equal(r.note, '写了会儿');
+  assert.equal((await call(env, '/inbox')).messages[0].text, '早');
+  await call(env, '/wake', {}); assert.match(body, /现在翻开的是第 1 页「雪的事」：\\n还没想完/);
+  const list = (await call(env, '/pages?fid=f1')).list; assert.equal(list.length, 2);
+  assert.equal((await call(env, '/pages', { fid: 'f1', list: [] })).kept, true);
+  env.BUTLER_TOKEN = 'another-token-0123456789';
+  assert.equal((await call(env, '/sync', sync(), env.BUTLER_TOKEN)).pages, 0);
+  await call(env, '/pages', { fid: 'f1', list }, env.BUTLER_TOKEN); assert.equal((await call(env, '/pages?fid=f1', undefined, env.BUTLER_TOKEN)).list.length, 2);
+});
+test('每月金额上限：到了就不调用，停用再启用不会从头算', async () => {
+  const env = mkEnv(), b = sync(); b.plan.monthly = 1; b.plan.budget = 1000000; let n = 0; await call(env, '/sync', b);
+  mockApi(() => { n++; return Response.json({ choices: [{ message: { content: '<rest/>' } }], usage: { prompt_tokens: 100000, completion_tokens: 15000 } }); });
+  assert.equal((await call(env, '/wake', {})).cost, 0.95);
+  assert.equal((await call(env, '/wake', {})).result, 'budget'); assert.equal(n, 1);
+  await call(env, '/erase', {}); await call(env, '/sync', b); assert.equal((await call(env, '/wake', {})).result, 'budget');
+  b.plan.price = [0, 1]; assert.equal((await call(env, '/sync', b)).status, 400);
 });
 test('密码、加密存储、清空', async () => {
   const env = mkEnv();
@@ -58,12 +92,12 @@ test('选择不联系：不留消息、不推送、当天不再叫', async () =>
   assert.equal((await call(env, '/inbox')).messages.length, 0);
   assert.equal((await call(env, '/log')).log[0].result, 'pass');
 });
-test('沉默的原因：加密存放，你看得到，TA 下次醒来也知道', async () => {
+test('醒来的留言：加密存放，你看得到，TA 下次醒来也知道', async () => {
   const env = mkEnv(); let body; await call(env, '/sync', sync());
-  mockApi((u, o) => { body = o.body; return reply('<pass>让你多睡会儿</pass>'); });
+  mockApi((u, o) => { body = o.body; return reply('<note>让你多睡会儿</note>'); });
   await call(env, '/wake', {});
   assert.ok(!env.m.get('log').includes('多睡')); assert.equal((await call(env, '/log')).log[0].note, '让你多睡会儿');
-  await call(env, '/wake', {}); assert.match(body, /你选择不联系，原因：让你多睡会儿/);
+  await call(env, '/wake', {}); assert.match(body, /你没有发消息；你记了一句：让你多睡会儿/);
   await call(env, '/log'); assert.ok(!env.m.get('log').includes('多睡'));
 });
 test('失败最多试 3 次，不伪造消息，日志不漏 Key', async () => {
@@ -75,7 +109,7 @@ test('失败最多试 3 次，不伪造消息，日志不漏 Key', async () => {
   const log = (await call(env, '/log')).log; assert.equal(log[0].result, 'error'); assert.equal(new Set(log.map(r => r.key)).size, 1); assert.ok(!JSON.stringify(log).includes('sk-secret'));
 });
 test('选择联系：三种接口格式都能进收件箱，收取后清掉', async () => {
-  const R = { openai: { choices: [{ message: { content: '在想你' } }] }, anthropic: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: '在想你' }] }, gemini: { candidates: [{ content: { parts: [{ text: 'x', thought: true }, { text: '在想你' }] } }] } };
+  const R = { openai: { choices: [{ message: { content: '<say>在想你</say>' } }] }, anthropic: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: '<say>在想你</say>' }] }, gemini: { candidates: [{ content: { parts: [{ text: 'x', thought: true }, { text: '<say>在想你</say>' }] } }] } };
   for (const fmt of Object.keys(R)) {
     const env = mkEnv(); await call(env, '/sync', sync(fmt)); mockApi(() => Response.json(R[fmt]));
     assert.equal((await call(env, '/wake', {})).result, 'sent');

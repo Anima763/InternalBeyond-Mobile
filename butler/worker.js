@@ -2,12 +2,16 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 3;
+const VERSION = 4;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
 const OUT_MAX = 3000;      // 每次叫醒最多输出（含思考）
 const BUDGET = 40000;      // 没设置时的每日 token 上限
+const MONTHLY = 10;         // 没设置时的每月金额上限（和单价同一种货币）
+const PRICE = [5, 30];      // 没设置时的单价：每 100 万 token 的输入、输出
+const PAGE_MAX = 8000;      // 一页最多多少字，续写超过就另起一页
+const SHOW_MAX = 3000;      // 醒来时最多带一页的多少字
 const CALL_TIMEOUT = 120000;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -44,7 +48,19 @@ async function route(req, env) {
     await env.KV.put('snapshot', await seal(env, b.snapshot));
     const old = await env.KV.get('plan', 'json'), plan = { ...b.plan, times: [...new Set(b.plan.times)].sort() };
     if (JSON.stringify(old) !== JSON.stringify(plan)) await env.KV.put('plan', JSON.stringify(plan));
-    return json({ ok: true, at: Date.now(), est: estimate(b.snapshot, buildPrompt(b.snapshot, [], 'cron', Date.now())), outMax: OUT_MAX });
+    const pk = 'pages:' + b.snapshot.fid; let pages;
+    try { pages = await readPages(env, b.snapshot.fid); }
+    catch (e) { await env.KV.put('lost:' + pk, await env.KV.get(pk)); await env.KV.delete(pk); pages = { list: [], next: 0 }; }   // 换过密码、解不开：挪到一边，由 IB 用本机那份补回来
+    const use = await usageNow(env, plan), est = estimate(b.snapshot, buildPrompt(b.snapshot, [], 'cron', Date.now(), [], pages));
+    return json({ ok: true, at: Date.now(), est, outMax: OUT_MAX, maxCost: cost(use, est, OUT_MAX), usage: use, pages: pages.list.length });
+  }
+  if (m === 'GET /pages') return json(await readPages(env, url.searchParams.get('fid') || ''));
+  if (m === 'POST /pages') {                           // 云端是空的（停用过、换了新管家）才放回去，不覆盖 TA 写的
+    const b = await req.json(), k = 'pages:' + b.fid;
+    if (!b.fid || !Array.isArray(b.list) || !b.list.every(p => p && p.id && p.n > 0 && typeof p.text === 'string' && typeof p.title === 'string')) return json({ error: '工作区内容不完整' }, 400);
+    if ((await readPages(env, b.fid)).list.length) return json({ ok: true, kept: true });
+    await env.KV.put(k, await seal(env, { list: b.list.map(p => ({ ...p, old: (p.old || []).slice(-5) })), next: 0 }));
+    return json({ ok: true });
   }
   if (m === 'POST /subscribe') {
     const s = await req.json();
@@ -63,10 +79,11 @@ async function route(req, env) {
     for (const id of ids) if (/^[\w-]{1,80}$/.test(id)) await env.KV.delete('msg:' + id);
     return json({ ok: true });
   }
-  if (m === 'GET /log') return json({ log: await readLog(env), usage: await usageToday(env, await env.KV.get('plan', 'json')) });
-  if (m === 'POST /erase') {   // 停用：删掉全部资料，只留推送用的密钥对
-    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'usage', 'origin']) await env.KV.delete(k);
+  if (m === 'GET /log') return json({ log: await readLog(env), usage: await usageNow(env, await env.KV.get('plan', 'json')) });
+  if (m === 'POST /erase') {   // 停用：删掉全部资料，只留推送用的密钥对和用量数字（重新启用不会让额度从头算）
+    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin']) await env.KV.delete(k);
     for (const k of await msgKeys(env)) await env.KV.delete(k);
+    for (const prefix of ['pages:', 'lost:']) for (const k of (await env.KV.list({ prefix })).keys) await env.KV.delete(k.name);
     return json({ ok: true });
   }
   return json({ error: '没有这个接口' }, 404);
@@ -78,6 +95,8 @@ function checkSync(b) {
   if (!Array.isArray(p.times) || p.times.length > 12 || !p.times.every(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return '唤醒时间格式不对';
   try { new Intl.DateTimeFormat('en', { timeZone: p.tz }); } catch (e) { return '时区不对'; }
   if (p.budget !== undefined && !(Number.isInteger(p.budget) && p.budget >= 5000 && p.budget <= 1000000)) return '每日额度要在 5000 到 1000000 之间';
+  if (p.monthly !== undefined && !(p.monthly >= 1 && p.monthly <= 1000)) return '每月上限要在 1 到 1000 之间';
+  if (p.price !== undefined && !(Array.isArray(p.price) && p.price.length === 2 && p.price.every(x => x > 0 && x <= 1000))) return '单价格式不对';
   if (!s.fid || !s.api || !s.api.key || !s.api.model || !/^https:\/\//i.test(s.api.url || '')) return '这位 TA 的 API 配置不完整（地址必须是 https）';
   return '';
 }
@@ -127,23 +146,35 @@ async function wake(env, kind, slot, key) {
     if (!raw) throw new Error('还没有同步过资料');
     const s = await unseal(env, raw);
     rec.model = s.api.model; rec.fid = s.fid;
-    const plan = await env.KV.get('plan', 'json'), use = await usageToday(env, plan), left = use.budget - use.used;
-    const prompt = buildPrompt(s, await inbox(env), kind, t0, (await readLog(env)).filter(r => r.fid === s.fid), left), est = estimate(s, prompt);
-    if (est + OUT_MAX > left) { rec.result = 'budget'; rec.detail = '今天已用 ' + use.used + '，上限 ' + use.budget + '，这次最多还要 ' + (est + OUT_MAX); }
+    const plan = await env.KV.get('plan', 'json'), use = await usageNow(env, plan), pages = await readPages(env, s.fid);
+    const prompt = buildPrompt(s, await inbox(env), kind, t0, (await readLog(env)).filter(r => r.fid === s.fid), pages), est = estimate(s, prompt);
+    const max = est + OUT_MAX, maxCost = cost(use, est, OUT_MAX);
+    const charge = async (tin, tout) => {
+      rec.billed = true; rec.tok = tin + tout; rec.cost = cost(use, tin, tout);   // 收了费的失败不再重试
+      await env.KV.put('usage', JSON.stringify({ day: use.day, used: use.used + rec.tok, month: use.month, cost: use.cost + rec.cost }));
+    };
+    if (use.cost + maxCost > use.monthly) { rec.result = 'budget'; rec.detail = '本月已用约 ' + use.cost.toFixed(2) + '，上限 ' + use.monthly + '，这次最多还要 ' + maxCost.toFixed(2); }
+    else if (use.used + max > use.budget) { rec.result = 'budget'; rec.detail = '今天已用 ' + use.used + ' token，上限 ' + use.budget + '，这次最多还要 ' + max; }
     else {
       let out;
       try { out = await callModel(s, prompt); }
       catch (e) {                                     // 超时：对方可能已经算完并计费，按用满记账、不重试
-        if (e && e.name === 'TimeoutError') { rec.billed = rec.approx = true; rec.tok = est + OUT_MAX; await env.KV.put('usage', JSON.stringify({ day: use.day, used: use.used + rec.tok })); throw new Error('API 超过 2 分钟没回应'); }
+        if (e && e.name === 'TimeoutError') { rec.approx = true; await charge(est, OUT_MAX); throw new Error('API 超过 2 分钟没回应'); }
         throw e;
       }
-      rec.billed = true; rec.tok = out.tok || est + Math.ceil(tokens(out.text)); rec.approx = !out.tok;   // 收了费的失败不再重试
-      await env.KV.put('usage', JSON.stringify({ day: use.day, used: use.used + rec.tok }));
-      if (!out.text.trim() && out.cut) throw new Error('想得太长，到了单次输出上限也没写出决定');
-      const text = out.text;
-      const { parts, note } = parseReply(text);
-      if (!parts.length) { rec.result = 'pass'; if (note) rec.note = await seal(env, note); }
-      else {
+      rec.approx = !(out.tin + out.tout);
+      await charge(rec.approx ? est : out.tin, rec.approx ? Math.ceil(tokens(out.text)) : out.tout);
+      if (!out.text.trim() && out.cut) throw new Error('想得太长，到了单次输出上限也没写完');
+      const { parts, note, writes, next } = parseReply(out.text, out.cut);
+      if (writes.length || next) {
+        const wrote = applyWrites(pages, writes, next, Date.now());
+        await env.KV.put('pages:' + s.fid, await seal(env, pages));
+        if (wrote.length) rec.wrote = await seal(env, wrote);
+      }
+      if (note) rec.note = await seal(env, note);
+      if (out.cut) rec.detail = '写到单次上限，后面的没写完';
+      rec.result = 'pass';
+      if (parts.length) {
         const base = Date.now();
         for (let i = 0; i < parts.length; i++) {
           const id = 'msg_' + (base + i) + '_bt';
@@ -154,7 +185,7 @@ async function wake(env, kind, slot, key) {
         rec.push = p.sent; if (p.error) rec.detail = '消息已写好，但通知没送到：' + p.error;
       }
     }
-  } catch (e) { rec.detail = errText(e); }
+  } catch (e) { rec.result = 'error'; rec.detail = errText(e); }
   rec.ms = Date.now() - t0;
   try {
     const log = await env.KV.get('log', 'json') || [];
@@ -162,16 +193,38 @@ async function wake(env, kind, slot, key) {
   } catch (e) {}
   return rec;
 }
+/* ── 工作区：TA 自己的本子。每页 { id, n, title, text, at, old }，n 是给 TA 看的页码，改写前的旧稿留在 old ── */
+async function readPages(env, fid) {
+  const v = await env.KV.get('pages:' + fid);
+  return v ? await unseal(env, v) : { list: [], next: 0 };   // 解不开就报错停下，不能当成空本子盖掉
+}
+export function applyWrites(book, writes, next, now) {
+  const wrote = [];
+  for (const w of writes) {
+    let p = w.n ? book.list.find(x => x.n === w.n) : null, how = 'add';
+    if (p && w.rewrite) { p.old = [...(p.old || []), { at: p.at, text: p.text }].slice(-5); p.text = w.text; how = 'rewrite'; if (w.title) p.title = w.title; }
+    else if (p && p.text.length + w.text.length <= PAGE_MAX) p.text += '\n\n' + w.text;
+    else {                                            // 新的一页；续写太长、或页码不存在时也另起一页，不丢内容
+      const n = book.list.reduce((m, x) => Math.max(m, x.n), 0) + 1;
+      p = { id: 'pg_' + now + '_' + n, n, title: w.title || (p ? p.title.replace(/（续）$/, '') + '（续）' : w.text.split('\n')[0].slice(0, 20)), text: w.text, made: now };
+      book.list.push(p); how = 'new';
+    }
+    p.at = now; wrote.push({ n: p.n, title: p.title, how });
+  }
+  book.next = next && book.list.some(p => p.n === next) ? next : 0;
+  return wrote;
+}
 async function readLog(env) {                          // 留言是 TA 写的话，和聊天一样加密存放
   const log = await env.KV.get('log', 'json') || [];
-  for (const r of log) if (r.note) try { r.note = await unseal(env, r.note); } catch (e) { delete r.note; }
+  for (const r of log) for (const k of ['note', 'wrote']) if (r[k]) try { r[k] = await unseal(env, r[k]); } catch (e) { delete r[k]; }
   return log;
 }
-/* ── 额度：每天的 token 上限，手动和定时一起算；快超了就不调用 ── */
-async function usageToday(env, plan) {
-  const day = local((plan && plan.tz) || 'UTC', Date.now()).day, u = await env.KV.get('usage', 'json');
-  return { day, used: u && u.day === day ? u.used : 0, budget: (plan && plan.budget) || BUDGET };
+/* ── 额度：每天的 token 上限 + 每月的金额上限，手动和定时一起算；可能超就不调用 ── */
+async function usageNow(env, plan) {
+  const p = plan || {}, day = local(p.tz || 'UTC', Date.now()).day, month = day.slice(0, 7), u = await env.KV.get('usage', 'json') || {};
+  return { day, month, used: u.day === day ? u.used : 0, cost: u.month === month ? u.cost || 0 : 0, budget: p.budget || BUDGET, monthly: p.monthly || MONTHLY, price: p.price || PRICE };
 }
+function cost(use, tin, tout) { return (tin * use.price[0] + tout * use.price[1]) / 1e6; }
 function tokens(t) { const wide = (t.match(/[^\x00-\xff]/g) || []).length; return wide + (t.length - wide) / 3; }   // 宁可估多
 function estimate(s, prompt) { return Math.ceil(tokens((s.sys || '') + prompt)); }
 function ago(ms) {
@@ -180,33 +233,54 @@ function ago(ms) {
   const h = Math.floor(m / 60);
   return h < 48 ? h + ' 小时' : Math.floor(h / 24) + ' 天';
 }
-export function buildPrompt(s, waiting, kind, now, past = [], left = 0) {
+export function buildPrompt(s, waiting, kind, now, past = [], book = { list: [] }) {
   const fmt = ts => new Intl.DateTimeFormat('zh-CN', { timeZone: s.tz, month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ts));
   const user = s.user || '对方', L = [];
   if (s.tail) L.push(s.tail);
   if (s.recent && s.recent.length) L.push('【最近的聊天记录】\n' + s.recent.map(m => '[' + fmt(m.ts) + '] ' + (m.me ? user : s.name) + '：' + m.text).join('\n'));
   if (waiting.length) L.push('【你之前主动发出、' + user + '还没打开应用收到聊天里的消息】\n' + waiting.map(m => '[' + fmt(m.ts) + '] ' + m.text).join('\n'));
   if (past.length) L.push('【你最近几次被唤醒的记录】\n' + past.slice(0, 5).reverse().map(r => '[' + fmt(r.at) + '] '
-    + (r.result === 'sent' ? '你发了消息' : r.result === 'pass' ? '你选择不联系' + (r.note ? '，原因：' + r.note : '') : r.result === 'budget' ? '当天额度用完，没有叫醒你' : '技术故障，没有叫醒你')).join('\n'));
-  L.push('【定时唤醒】\n现在是 ' + new Intl.DateTimeFormat('zh-CN', { timeZone: s.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date(now)) + '。'
-    + (kind === 'manual' ? user + '刚刚手动按了一次唤醒，想试试这条线路通不通。' : '这是' + user + '设定的定时唤醒，' + user + '这会儿没有给你发消息。')
+    + (r.result === 'sent' ? '你发了消息' : r.result === 'pass' ? '你没有发消息' : r.result === 'budget' ? '额度用完，没有叫醒你' : '技术故障')
+    + (r.wrote ? '，在工作区写了' + r.wrote.map(w => '「' + w.title + '」').join('') : '') + (r.note ? '；你记了一句：' + r.note : '')).join('\n'));
+  const pages = [...book.list].sort((a, b) => b.at - a.at), open = pages.find(p => p.n === book.next) || pages[0];
+  L.push('【你的工作区】\n这是你自己的本子，只有你能写。' + user + '平时只看到页名，想看时可以点开全文。\n'
+    + (open ? '目录：\n' + pages.slice(0, 20).map(p => '第 ' + p.n + ' 页「' + p.title + '」' + fmt(p.at)).join('\n') + (pages.length > 20 ? '\n（更早的还有 ' + (pages.length - 20) + ' 页）' : '')
+      + '\n\n现在翻开的是第 ' + open.n + ' 页「' + open.title + '」：\n' + (open.text.length > SHOW_MAX ? '（前面略）…' : '') + open.text.slice(-SHOW_MAX) : '还是空的。'));
+  L.push('【醒来】\n现在是 ' + new Intl.DateTimeFormat('zh-CN', { timeZone: s.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date(now)) + '。'
+    + (kind === 'manual' ? user + '刚刚手动叫醒了你。' : '这是一次定时唤醒，' + user + '这会儿没有给你发消息。')
     + (s.lastTs ? '你们上一次说话大约是 ' + ago(now - s.lastTs) + '前。' : '')
     + '上面的资料是 ' + ago(now - s.at) + '前更新的，在那之后发生了什么你并不知道。'
-    + '\n\n要不要现在联系' + user + '，由你自己决定，两种都可以，没有哪个是标准答案：'
-    + '\n· 不联系：只输出 <pass>原因</pass>，用你自己的话写真实的原因，80 字以内；说不清也可以照实说。' + user + '不会收到通知，但下次打开应用时会在日志里看到这句话。'
-    + '\n· 联系：直接写要发的消息，会推送到' + user + '的手机上。可以一条，也可以连着发 2–3 条短的，每条之间单独一行写 ---（三个半角减号），不要编号。'
-    + (left ? '\n\n这次输出连同思考最多 ' + OUT_MAX + ' token，今天的唤醒额度还剩约 ' + left + '。' : '')
-    + '\n\n只输出你的选择本身；这里不能使用任何工具或其他标签。');
+    + '\n\n接下来这一小段是你自己的时间，没有任务，也不用汇报。想做什么由你自己决定，可以做一样、几样，也可以什么都不做：'
+    + '\n· 写点什么：<page title="页名">内容</page> 新开一页；<page n="页码">内容</page> 接着那一页往下写，只写新增的部分；<page n="页码" rewrite>全文</page> 重写那一页，旧稿会留着。'
+    + '\n· 下次醒来想先翻开哪一页：<next n="页码"/>。不写就翻开最近写的那页。'
+    + '\n· 找' + user + '说话：<say>要说的话</say>，会推送到' + user + '的手机上。想连着发几条就写几个，最多 3 个。'
+    + '\n· 想给这次醒来留一句记录：<note>一句话</note>，' + user + '会在日志里看到。写不写都行。'
+    + '\n· 什么都不做：<rest/>'
+    + '\n\n只有这一次回复的机会，连同思考最多 ' + OUT_MAX + ' token，没写完的可以下次醒来接着写。写在标签外面的内容不会保存，也不会发出去。这里不能使用其他工具或标签。');
   return L.join('\n\n');
 }
-export function parseReply(text) {
-  let t = String(text || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
+export function parseReply(text, cut) {
+  const t = String(text || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
   if (!t) throw new Error('模型回了空内容');
-  const pass = /<pass\s*\/?>/i.test(t), note = ((/<pass\s*>([\s\S]*?)<\/pass\s*>/i.exec(t) || [])[1] || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 110);
-  t = t.replace(/<\/?pass\s*\/?>/gi, '').replace(/<(ws_\w+)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<\/?ws_[^>]*>/gi, '').trim();
-  if (pass) return { parts: [], note };                                // 只要选了不联系，就不打扰
-  if (!t) throw new Error('模型只回了标签，没有正文');
-  return { parts: t.split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 3).map(x => x.slice(0, 2000)), note: '' };
+  const parts = [], writes = []; let note = '', next = 0;
+  const num = a => Number((/\bn\s*=\s*["'“”]?\s*(\d+)/i.exec(a) || [])[1]) || 0;
+  const re = /<(page|say|note|pass)\b([^>]*?)(\/?)>|<next\b([^>]*)>/gi; let m;
+  while ((m = re.exec(t))) {
+    if (!m[1]) { next = num(m[4]); continue; }
+    if (m[3]) continue;                               // <pass/> 这样的空标签
+    const tag = m[1].toLowerCase(), rest = t.slice(re.lastIndex), end = new RegExp('</' + tag + '\\s*>', 'i').exec(rest);
+    const stop = end ? end.index : tag === 'page' ? rest.length : rest.search(/<(page|say|note|next|rest)\b|$/i);
+    const body = rest.slice(0, stop).trim();
+    re.lastIndex += end ? stop + end[0].length : stop;
+    if (!body) continue;
+    if (tag === 'page') writes.push({ n: num(m[2]), title: ((/title\s*=\s*(?:"([^"]*)"|'([^']*)'|“([^”]*)”)/i.exec(m[2]) || []).slice(1).find(Boolean) || '').trim().slice(0, 40), rewrite: /\brewrite\b/i.test(m[2]) && !(cut && !end), text: body });   // 没写完的重写不盖旧稿，改成接在后面
+    else if (tag === 'say') { if (end || !cut) parts.push(body.slice(0, 2000)); }   // 说到一半被截断的话不发
+    else note = body.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').slice(0, 110);
+  }
+  if (!parts.length && !writes.length && !note && !next && !/<(rest|pass|say|page)\b/i.test(t)) {   // 整段没用标签：记成故障，不猜 TA 是想发出去还是在自言自语
+    throw new Error('TA 的回复没有按格式写，分不清是不是要发给你，所以没有发');
+  }
+  return { parts: parts.slice(0, 3), note, writes, next };
 }
 
 async function callModel(s, prompt) {
@@ -237,10 +311,10 @@ async function callModel(s, prompt) {
   if (j.error) throw new Error('API 报错：' + JSON.stringify(j.error).split(a.key).join('***').slice(0, 200));
   const txt = x => typeof x === 'string' ? x : Array.isArray(x) ? x.filter(p => !p.thought && (!p.type || p.type === 'text')).map(p => p.text || '').join('') : '';
   const n = (o, ...k) => k.reduce((x, y) => x + (Number(o && o[y]) || 0), 0);
-  if (a.fmt === 'anthropic') return { text: txt(j.content), cut: j.stop_reason === 'max_tokens', tok: n(j.usage, 'input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens') };
-  if (a.fmt === 'gemini') { const c = (j.candidates || [])[0] || {}; return { text: txt((c.content || {}).parts), cut: c.finishReason === 'MAX_TOKENS', tok: n(j.usageMetadata, 'totalTokenCount') }; }
+  if (a.fmt === 'anthropic') return { text: txt(j.content), cut: j.stop_reason === 'max_tokens', tin: n(j.usage, 'input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'), tout: n(j.usage, 'output_tokens') };
+  if (a.fmt === 'gemini') { const c = (j.candidates || [])[0] || {}; return { text: txt((c.content || {}).parts), cut: c.finishReason === 'MAX_TOKENS', tin: n(j.usageMetadata, 'promptTokenCount'), tout: n(j.usageMetadata, 'candidatesTokenCount', 'thoughtsTokenCount') }; }
   const c = (j.choices || [])[0] || {};
-  return { text: txt((c.message || {}).content), cut: c.finish_reason === 'length', tok: n(j.usage, 'prompt_tokens', 'completion_tokens') };
+  return { text: txt((c.message || {}).content), cut: c.finish_reason === 'length', tin: n(j.usage, 'prompt_tokens'), tout: n(j.usage, 'completion_tokens') };
 }
 
 /* ── 收件箱 ── */

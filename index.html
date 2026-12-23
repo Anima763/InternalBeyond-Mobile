@@ -14257,6 +14257,7 @@ async function genReply(cfg,internalCtx){
     try{if(!_quietM&&cfg&&cfg.beyond&&cfg.beyond.on&&await _ibfMaster())parts.push(await _ibBeyondInstrM(cfg))}catch(e){}/* v88-m 第二刀②：Beyond 操作协议上移 System，Tail 只留动态与签名数据 */
     /* v89-m：联网搜索使用边界已按用户决定移除（不再注入任何"何时不该搜"说明） */
     try{if(!_quietM&&!myThread&&cfg&&!cfg._group&&typeof window._nbInstrM==='function'){const _nb9=window._nbInstrM(cfg);if(_nb9)parts.push(_nb9)}}catch(e){}
+    try{var _bks=window._ibButlerSysM&&window._ibButlerSysM(cfg);if(_bks)parts.push(_bks)}catch(e){}/* 管家：TA 的工作区目录 */
     try{if(window._ibAppSysM&&window._ibAppSysM.text&&(!window._ibAppSysM.cfgId||window._ibAppSysM.cfgId===cfg.id))parts.push(String(window._ibAppSysM.text))}catch(e){}/* v189-p：桌面 APP 常驻说明（随 ctx.sys.set 整块进 System，切换即重建一次缓存） */
       /* v317-p：system 块二改在记忆块之后再拼（要先知道冷读块里有谁），见 hist 之后 */
     let _sumText=null,_ssM=null,_sumRec9=null;
