@@ -35,7 +35,7 @@ test('到点判断：夏令时、跨零点、只叫一次、不补叫', () => {
   assert.equal(dueSlot({ ...p, on: false }, {}, at('2026-12-23T09:03:00Z')), null);
 });
 test('回复解析', () => {
-  const none = { parts: [], note: '', writes: [], next: 0, look: false, album: false };
+  const none = { parts: [], note: '', writes: [], next: 0, look: false, album: false, book: false, views: [] };
   assert.equal(parseReply('<look/>').look, true); assert.equal(parseReply('<page title="a">写 <look/> 这个词</page>').look, false);
   assert.deepEqual(parseReply('<think>要不要 <rest/>？还是说吧</think><say>早</say>').parts, ['早']);
   assert.deepEqual(parseReply('<rest/>'), none); assert.deepEqual(parseReply('<pass/>'), none);
@@ -115,6 +115,40 @@ test('随机截屏：每天最多两张、不同 App、时刻不固定、看过�
     await worker.scheduled({}, env, { waitUntil: x => { p.w = x; } }); await p.w; assert.equal(bodies.length, 3); assert.ok(!bodies[2].includes('想看就只输出 <look/>'));   // 今天翻过了
     await hit('又一张'); await call(env, '/erase', {}); assert.ok(![...env.m.keys()].some(k => /^(shot|look|seen)/.test(k)));
   } finally { Date.now = real; }
+});
+test('一起读书：想法先扣下、第一反应锁住、下次才揭晓、普通划线想看才给', async () => {
+  const env = mkEnv(), key = 'wrk-secret123', now = Date.now(), sec = d => Math.floor((now - d * 3600000) / 1000), bodies = [], apis = [];
+  let wrDown = false, noteDown = false, answer = () => '<rest/>';
+  const notes = [{ review: { content: '我觉得他在撒谎', abstract: '他说一切都好', range: '100-106', chapterUid: 3, createTime: sec(1) } }, { review: { content: '这章的他很可疑', chapterUid: 3, createTime: sec(1) } }, { review: { content: '普通想法', abstract: '天黑了', range: '20-23', chapterUid: 3, createTime: sec(2) } }];
+  mockApi((u, o) => {
+    if (!u.startsWith('https://i.weread.qq.com/')) { bodies.push(o.body); return reply(answer(o.body)); }
+    const b = JSON.parse(o.body); apis.push(b.api_name); assert.equal(o.headers.Authorization, 'Bearer ' + key); assert.equal(b.skill_version, '1.0.7');
+    if (wrDown || (noteDown && b.api_name === '/review/list/mine')) return Response.json({ errcode: -1, errmsg: '钥匙 ' + key + ' 失效' });
+    if (b.api_name === '/shelf/sync') return Response.json({ books: [{ bookId: 'b1', title: '某书', author: '某人', readUpdateTime: sec(1) }, { bookId: 'b2', title: '私密书', secret: 1, readUpdateTime: sec(1) }, { bookId: 'b3', title: '旧书', readUpdateTime: sec(999) }] });
+    if (b.api_name === '/book/bookmarklist') { assert.equal(b.bookId, 'b1'); return Response.json({ chapters: [{ chapterUid: 3, chapterIdx: 3, title: '第三章' }], updated: [{ bookmarkId: 'm1', chapterUid: 3, markText: '天黑了', range: '20-23', createTime: sec(3), colorStyle: 1 }, { bookmarkId: 'm2', chapterUid: 3, markText: '他说一切都好', range: '100-106', createTime: sec(1), colorStyle: 4 }, { bookmarkId: 'm3', chapterUid: 3, markText: '后来的事', range: '900-904', createTime: sec(1), colorStyle: 1 }] }); }
+    if (b.api_name === '/review/list/mine') return Response.json({ reviews: notes, hasMore: 0 });
+    return Response.json({ readingProgress: 34, readDetail: { data: [{ readDate: Math.floor(now / 1000), readTime: 2400 }] } });
+  });
+  await call(env, '/sync', sync()); assert.equal((await call(env, '/weread')).on, false);
+  assert.equal((await call(env, '/weread', { key: 'abc' })).status, 400); wrDown = true; const bad = await call(env, '/weread', { key }); assert.equal(bad.status, 400); assert.ok(!bad.error.includes(key)); wrDown = false;
+  await call(env, '/weread', { key }); assert.ok(![...env.m.values()].some(v => String(v).includes(key)));
+  const c = await call(env, '/weread'); assert.deepEqual(c.colors.map(x => x.color).sort(), ['1', '4']); assert.ok(!JSON.stringify(c).includes(key));
+  await call(env, '/weread', { color: '4' });
+  answer = b => b.includes('你刚才选择了翻看') ? '<view n="1">他太平静了</view>' : '<book/>';
+  await call(env, '/wake', {}); assert.equal(bodies.length, 2);
+  for (const b of bodies) { assert.match(b, /他说一切都好/); assert.match(b, /在这之前U划过的：「天黑了」/); assert.match(b, /读到 34%，今天读了约 40 分钟/); assert.ok(!/撒谎|可疑|私密书|旧书/.test(b)); }
+  assert.ok(!bodies[0].includes('普通想法')); assert.match(bodies[1], /普通想法/); assert.match(bodies[1], /后来的事/);
+  let v = (await call(env, '/pages?fid=f1')).views; assert.equal(v.length, 1); assert.equal(v[0].vec[0].text, '他太平静了'); assert.equal(v[0].user[0].text, '我觉得他在撒谎'); assert.ok(![...env.m.values()].some(x => /平静|撒谎/.test(x)));
+  assert.deepEqual((await call(env, '/log')).log[0].views, [{ book: '某书', how: 'first' }]);
+  answer = () => '<view n="1">我改主意了</view>'; await call(env, '/wake', {}); assert.match(bodies[2], /他太平静了/); assert.match(bodies[2], /我觉得他在撒谎/);
+  v = (await call(env, '/pages?fid=f1')).views; assert.deepEqual(v[0].vec.map(x => x.text), ['他太平静了', '我改主意了']);
+  answer = () => '<rest/>'; await call(env, '/wake', {}); assert.ok(!bodies[3].includes('你说过看法的段落'));   // 揭晓过就不反复提
+  notes[0].review.content = '再想想，他是真的'; await call(env, '/wake', {}); assert.match(bodies[4], /撒谎/); assert.match(bodies[4], /再想想/);   // 用户改了想法：两版都在
+  noteDown = true; await call(env, '/wake', {}); assert.ok(!bodies[5].includes('后来的事')); noteDown = false;
+  wrDown = true; const w = await call(env, '/wake', {}); assert.equal(w.result, 'pass'); assert.match(w.detail, /没连上微信读书/); assert.ok(!w.detail.includes(key));
+  assert.ok(apis.every(a => ['/shelf/sync', '/book/bookmarklist', '/review/list/mine', '/book/readinfo'].includes(a)));
+  await call(env, '/erase', {}); assert.ok(![...env.m.keys()].some(k => /^(weread|views|book)/.test(k)));
+  await call(env, '/pages', { fid: 'f1', list: [], views: v }); assert.equal((await call(env, '/pages?fid=f1')).views.length, 1);
 });
 test('照片：TA 选择看才给；看过就删；加密；接口不收图就先不提', async () => {
   for (const [fmt, find] of [['openai', /"image_url":\{"url":"data:image\/jpeg;base64,QUJD"/], ['anthropic', /"media_type":"image\/jpeg","data":"QUJD"/], ['gemini', /"inlineData":\{"mimeType":"image\/jpeg","data":"QUJD"/]]) {
