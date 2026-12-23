@@ -10,7 +10,7 @@
 
 ## 安装
 
-1. 在 IB 的 API → Presence → 管家，点「生成并复制」得到管家密码。
+1. 在 IB 的左侧菜单 → 管家 → 设置，点「生成并复制」得到管家密码。
 2. 点下面的按钮，登录 Cloudflare，把密码粘贴到 `BUTLER_TOKEN`，其余保持默认，部署。
 
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Anima763/InternalBeyond-Mobile/tree/main/butler)
