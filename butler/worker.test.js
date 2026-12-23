@@ -125,6 +125,8 @@ test('一起读书：想法先扣下、第一反应锁住、下次才揭晓、�
     const b = JSON.parse(o.body); apis.push(b.api_name); assert.equal(o.headers.Authorization, 'Bearer ' + key); assert.equal(b.skill_version, '1.0.7');
     if (wrDown || (noteDown && b.api_name === '/review/list/mine')) return Response.json({ errcode: -1, errmsg: '钥匙 ' + key + ' 失效' });
     if (b.api_name === '/shelf/sync') return Response.json({ books: [{ bookId: 'b1', title: '某书', author: '某人', readUpdateTime: sec(1) }, { bookId: 'b2', title: '私密书', secret: 1, readUpdateTime: sec(1) }, { bookId: 'b3', title: '旧书', readUpdateTime: sec(999) }] });
+    if (b.api_name === '/user/notebooks') return Response.json({ books: [{ bookId: 'b4', book: { title: '没进书架', author: '' }, sort: sec(5) }, { bookId: 'b2', book: { title: '私密书' }, sort: sec(1) }] });
+    if (b.bookId === 'b4' || b.bookid === 'b4') return Response.json(b.api_name === '/book/bookmarklist' ? { updated: [{ bookmarkId: 'n1', markText: '架外一句', createTime: sec(5), colorStyle: 1 }] } : {});
     if (b.api_name === '/book/bookmarklist') { assert.equal(b.bookId, 'b1'); return Response.json({ chapters: [{ chapterUid: 3, chapterIdx: 3, title: '第三章' }], updated: [{ bookmarkId: 'm1', chapterUid: 3, markText: '天黑了', range: '20-23', createTime: sec(3), colorStyle: 1 }, { bookmarkId: 'm2', chapterUid: 3, markText: '他说一切都好', range: '100-106', createTime: sec(1), colorStyle: 4 }, { bookmarkId: 'm3', chapterUid: 3, markText: '后来的事', range: '900-904', createTime: sec(1), colorStyle: 1 }] }); }
     if (b.api_name === '/review/list/mine') return Response.json({ reviews: notes, hasMore: 0 });
     return Response.json({ readingProgress: 34, readDetail: { data: [{ readDate: Math.floor(now / 1000), readTime: 2400 }] } });
@@ -132,12 +134,12 @@ test('一起读书：想法先扣下、第一反应锁住、下次才揭晓、�
   await call(env, '/sync', sync()); assert.equal((await call(env, '/weread')).on, false);
   assert.equal((await call(env, '/weread', { key: 'abc' })).status, 400); wrDown = true; const bad = await call(env, '/weread', { key }); assert.equal(bad.status, 400); assert.ok(!bad.error.includes(key)); wrDown = false;
   await call(env, '/weread', { key }); assert.ok(![...env.m.values()].some(v => String(v).includes(key)));
-  const c = await call(env, '/weread'); assert.deepEqual(c.colors.map(x => x.color).sort(), ['1', '4']); assert.ok(!JSON.stringify(c).includes(key));
+  const c = await call(env, '/weread'); assert.deepEqual(c.colors.map(x => x.color).sort(), ['1', '4']); assert.ok(!JSON.stringify(c).includes(key)); assert.deepEqual(c.info, { hidden: ['私密书'], books: ['某书', '没进书架'], failed: 0 });
   await call(env, '/weread', { color: '4' });
   answer = b => b.includes('你刚才选择了翻看') ? '<view n="1">他太平静了</view>' : '<book/>';
   await call(env, '/wake', {}); assert.equal(bodies.length, 2);
   for (const b of bodies) { assert.match(b, /他说一切都好/); assert.match(b, /在这之前U划过的：「天黑了」/); assert.match(b, /读到 34%，今天读了约 40 分钟/); assert.ok(!/撒谎|可疑|私密书|旧书/.test(b)); }
-  assert.ok(!bodies[0].includes('普通想法')); assert.match(bodies[1], /普通想法/); assert.match(bodies[1], /后来的事/);
+  assert.ok(!bodies[0].includes('普通想法')); assert.match(bodies[1], /普通想法/); assert.match(bodies[1], /后来的事/); assert.match(bodies[1], /架外一句/);
   let v = (await call(env, '/pages?fid=f1')).views; assert.equal(v.length, 1); assert.equal(v[0].vec[0].text, '他太平静了'); assert.equal(v[0].user[0].text, '我觉得他在撒谎'); assert.ok(![...env.m.values()].some(x => /平静|撒谎/.test(x)));
   assert.deepEqual((await call(env, '/log')).log[0].views, [{ book: '某书', how: 'first' }]);
   answer = () => '<view n="1">我改主意了</view>'; await call(env, '/wake', {}); assert.match(bodies[2], /他太平静了/); assert.match(bodies[2], /我觉得他在撒谎/);
@@ -146,7 +148,7 @@ test('一起读书：想法先扣下、第一反应锁住、下次才揭晓、�
   notes[0].review.content = '再想想，他是真的'; await call(env, '/wake', {}); assert.match(bodies[4], /撒谎/); assert.match(bodies[4], /再想想/);   // 用户改了想法：两版都在
   noteDown = true; await call(env, '/wake', {}); assert.ok(!bodies[5].includes('后来的事')); noteDown = false;
   wrDown = true; const w = await call(env, '/wake', {}); assert.equal(w.result, 'pass'); assert.match(w.detail, /没连上微信读书/); assert.ok(!w.detail.includes(key));
-  assert.ok(apis.every(a => ['/shelf/sync', '/book/bookmarklist', '/review/list/mine', '/book/readinfo'].includes(a)));
+  assert.ok(apis.every(a => ['/shelf/sync', '/user/notebooks', '/book/bookmarklist', '/review/list/mine', '/book/readinfo'].includes(a)));
   await call(env, '/erase', {}); assert.ok(![...env.m.keys()].some(k => /^(weread|views|book)/.test(k)));
   await call(env, '/pages', { fid: 'f1', list: [], views: v }); assert.equal((await call(env, '/pages?fid=f1')).views.length, 1);
 });

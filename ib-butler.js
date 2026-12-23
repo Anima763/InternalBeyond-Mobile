@@ -174,11 +174,13 @@ function card(){
   var key='';
   function copy(u,t){if(!key)throw new Error('还没连上管家，收起来再展开一次');return navigator.clipboard.writeText(S.url+u).then(function(){return t+'\n这个地址不要发给别人。'},function(){return '没能自动复制，请长按复制：\n'+S.url+u})}
   function onOpen(id,fn){el('bks-'+id).addEventListener('toggle',function(){if(this.open&&S.on)run(fn).call(this.querySelector('.bks-r'))})}
-  async function showRd(){var c=await api('/weread');el('bkr-rk').style.display=el('bkr-rgo').style.display=c.on?'none':'';el('bkr-roff').style.display=c.on?'':'none';el('bkv-read').textContent=c.on?'已连接':'';
+  function why(i){if(!i)return '去微信读书划一条，再回来选颜色。';var q=function(a){return a.map(function(t){return '《'+t+'》'}).join('')};
+    return (i.books.length?'\n看过了 '+q(i.books)+'，里面没有划线'+(i.failed?'，或者没读出来':'')+'。':'\n没有找到最近七天读过的书。')+(i.hidden.length?'\n'+q(i.hidden)+'设成了私密阅读，所以跳过了。想一起读，就在微信读书里取消私密。':'')+'\n刚划的可能还没同步，等一两分钟，收起再展开。'}
+  async function showRd(){var c=await api('/weread');el('bkr-rk').style.display=el('bkr-rgo').style.display=c.on?'none':'';el('bkr-roff').style.display=c.on?'inline-block':'none';el('bkv-read').textContent=c.on?'已连接':'';
     var L=c.colors||[],b=el('bkr-rc');b.innerHTML=c.on&&L.length?'<p class="hint">哪种颜色用来请 TA 说看法？下面是每种颜色最近划的一句：</p>'+L.map(function(x){return '<div class="bks-c"><p>「'+esc(x.text)+'」</p><button type="button" class="btn'+(x.color===c.color?' primary':'')+'" data-c="'+esc(x.color)+'">'+(x.color===c.color?'就是这种':'用这种')+'</button></div>'}).join(''):'';
     b.querySelectorAll('button').forEach(function(k){k.addEventListener('click',run(async function(){var v=k.dataset.c;await api('/weread',{color:v});await showRd();return '选好了。以后用这种颜色划，TA 醒来就会看到。'}))});
     try{await pullPages()}catch(e){}paintViews();
-    return !c.on?'还没连上。':c.err?c.err:!L.length?'已连上，最近七天还没有划线。去微信读书划一条，再回来选颜色。':c.color&&!L.some(function(x){return x.color===c.color})?'已连上，颜色选过了，最近没用那种颜色划。':c.color?'已连上。':'已连上，还差选一种颜色。'}
+    return !c.on?'还没连上。':c.err?c.err:!L.length?'已连上，但没有读到划线。'+why(c.info):c.color&&!L.some(function(x){return x.color===c.color})?'已连上，颜色选过了，最近没用那种颜色划。':c.color?'已连上。':'已连上，还差选一种颜色。'}
   onOpen('read',showRd);
   el('bkr-rgo').addEventListener('click',run(async function(){need();var k=el('bkr-rkey').value.trim();if(!k)throw new Error('先粘贴钥匙');await api('/weread',{key:k});el('bkr-rkey').value='';return await showRd()}));
   el('bkr-roff').addEventListener('click',run(async function(){need();await api('/weread-clear',{});await showRd();return '已断开，管家里的钥匙删掉了。说过的看法还留着。'}));
