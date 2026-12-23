@@ -127,25 +127,28 @@ async function subscribe(){
 function card(){
   var sec=el('sec-api-presence');if(!sec||el('bt-card'))return;
   var w=document.createElement('div');w.id='bt-card';
-  w.innerHTML='<div class="sec-label">管家 — 关掉 IB 也能叫醒 TA</div><div class="card">'
-   +'<div class="tog"><div class="tog-m"><div class="tog-t">启用管家</div><div class="tog-s">每天到点，由你自己部署的云端管家去叫醒 TA，这段时间归 TA 自己：可以在工作区写东西，可以找你，也可以什么都不做。没找你时不会打扰你，只在聊天里留一行记录。每次叫醒都会调用一次 TA 的 API。开启后，TA 的 API Key、人设、记忆摘录和最近 20 条聊天、临近日程、工作区会加密存到你自己的 Cloudflare。关掉时云端资料一并删除，工作区在本机还留着。</div></div><div class="sw2" id="bkr-on"></div></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>管家地址</label><input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev"></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>管家密码 <span class="lb-note">（和 Cloudflare 里的 BUTLER_TOKEN 一样）</span></label><input type="text" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false"><div style="margin-top:8px"><button type="button" class="btn" id="bkr-gen">生成并复制</button></div></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>叫醒谁</label><div class="sel"><select id="bkr-fid"></select></div></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>每天几点叫醒 <span class="lb-note">（写时间段 10:00-13:00，就在里面随机挑一刻；用空格隔开）</span></label><input type="text" id="bkr-times" placeholder="10:00-13:00 21:00-00:30"></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>每天最多用多少 token <span class="lb-note">（定时和手动一起算，不够就不叫醒）</span></label><input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000"></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>每月最多花多少 <span class="lb-note">（欧；只管自主活动，到了就停，下月再继续）</span></label><input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10"></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>模型单价 <span class="lb-note">（每 100 万 token：输入 输出，用来估算花费）</span></label><input type="text" id="bkr-price" placeholder="5 30"></div>'
-   +'<div class="tog" style="margin:14px 0 0"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">醒来时可以自己上网查东西，每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。用的是 OpenAI 官方接口自带的搜索，别家接口用不了。本月花得偏快时会先停上网。</div></div><div class="sw2" id="bkr-web"></div></div>'
-   +'<p class="hint">会在设定时间后的几分钟内叫醒。改完上面的内容，点一次「保存并同步」。</p>'
-   +'<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="bkr-save">保存并同步</button><button type="button" class="btn" id="bkr-push">开启手机通知</button><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button><button type="button" class="btn" id="bkr-log">唤醒记录</button><button type="button" class="btn" id="bkr-pages">工作区</button><button type="button" class="btn" id="bkr-health">健康小结</button><button type="button" class="btn" id="bkr-seen">手机记录</button></div>'
-   +'<p class="hint" id="bkr-st" style="margin-bottom:0;white-space:pre-line"></p></div>';
+  function fg(label,note,inner){return '<div class="f-group"><label>'+label+(note?' <span class="lb-note">（'+note+'）</span>':'')+'</label>'+inner+'</div>'}
+  function fold(id,title,body){return '<details id="bks-'+id+'"><summary><span>'+title+'</span><i id="bkv-'+id+'"></i></summary><div class="bks-b">'+body+'</div></details>'}
+  function btn(id,t,c){return '<button type="button" class="btn'+(c||'')+'" id="'+id+'">'+t+'</button>'}
+  w.innerHTML='<div class="sec-label">管家 — 关掉 IB 也能叫醒 TA</div>'
+   +'<div class="card"><div class="tog"><div class="tog-m"><div class="tog-t">启用管家</div><div class="tog-s">到时间叫醒 TA，这段时间归 TA 自己。</div></div><div class="sw2" id="bkr-on"></div></div>'
+   +'<p class="hint" id="bkr-st"></p><div class="bks-r" id="bks-top">'+btn('bkr-wake','现在叫醒一次')+'</div></div>'
+   +'<div class="card bks"><button type="button" class="bks-go" id="bkr-pages"><span>TA 的工作区</span></button>'+fold('log','唤醒记录','<div class="bks-r"></div><div id="bkr-loglist"></div>')+'</div>'
+   +'<div class="card bks">'
+   +fold('who','叫醒谁，什么时候',fg('叫醒谁','','<div class="sel"><select id="bkr-fid"></select></div>')+fg('每天几点','写时间段 10:00-13:00，就在里面随机挑一刻；用空格隔开','<input type="text" id="bkr-times" placeholder="10:00-13:00 21:00-00:30">'))
+   +fold('cost','额度',fg('每月最多花多少','欧；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
+   +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。只支持 OpenAI 官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
+   +fold('health','健康小结','<p class="hint">由 iPhone 的快捷指令送来，只留最近一次，TA 醒来时能看到。</p><div class="bks-r">'+btn('bkr-hcopy','复制地址')+btn('bkr-hclear','删除')+'</div>')
+   +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔，只记名字和时间，三天后自动消失。TA 知道有这份记录，想看才会看到。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-sclear','清空')+'</div>')
+   +fold('link','连接与通知',fg('管家地址','','<input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev">')+fg('管家密码','和 Cloudflare 里的 BUTLER_TOKEN 一样','<input type="password" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false">')+'<div class="bks-r">'+btn('bkr-show','显示密码')+btn('bkr-gen','生成并复制')+btn('bkr-push','开启手机通知')+'</div>')
+   +fold('info','会存些什么','<p class="hint">开启后，TA 的 API Key、人设、记忆摘录、最近 20 条聊天、临近日程和工作区会加密存到你自己的 Cloudflare。每次叫醒都会调用 TA 的 API。没找你时不会打扰你，只在聊天里留一行记录。关掉管家时云端资料一并删除，工作区在本机还留着。</p>')
+   +'<div class="bks-r bks-save">'+btn('bkr-save','保存并同步',' primary')+'</div></div>';
   sec.insertBefore(w,sec.firstChild);
   el('bkr-on').addEventListener('click',run(async function(){
     if(S.on){var gone=true;try{await pullPages();await api('/erase',{})}catch(e){gone=false;if(!await confirmDlg('云端没有响应（'+e.message+'）。只在本机停用的话，云端的管家可能还会继续叫醒 TA，资料也还在。确定只停用本机吗？','只停用本机'))return '没有停用。'}
       S.on=false;save();fill();return gone?'管家已停用，云端资料已删除。':'只停用了本机。要彻底停掉，请到 Cloudflare 删除这个 Worker 和它的 KV。'}
     return await enable()}));
-  el('bkr-web').addEventListener('click',function(){sw2(el('bkr-web'),!el('bkr-web').classList.contains('on'));say('上网的开关改了，点「保存并同步」生效。')});
+  el('bkr-web').addEventListener('click',function(){sw2(el('bkr-web'),!el('bkr-web').classList.contains('on'));this.closest('.tog').after(el('bkr-st'));say('改好后，点最下面的「保存并同步」生效。')});
   el('bkr-gen').addEventListener('click',run(async function(){
     if(S.on)throw new Error('管家正在使用中。要换密码，先停用管家');
     var t=Array.from(crypto.getRandomValues(new Uint8Array(24)),function(b){return ('0'+b.toString(16)).slice(-2)}).join('');el('bkr-token').value=t;S.token=t;save();
@@ -157,25 +160,28 @@ function card(){
     if(r.result==='budget')return '没有叫醒：额度不够了。'+r.detail+'。';
     if(r.result==='pass'){await pull(true);return outcome((await api('/log')).log[0]||r,cfgName(cfgOf(S.fid)))}
     await pull(true);return '叫醒了，TA 给你发了消息，去聊天里看看。'+(r.detail?'\n'+r.detail:'')}));
-  el('bkr-log').addEventListener('click',run(async function(){need();var g=await api('/log'),L=g.log;if(!L.length)return '还没有唤醒过。';
-    return (g.usage?'今天已用 '+g.usage.used+' / '+g.usage.budget+' token'+(g.usage.month?' · 本月自主活动约 '+g.usage.cost.toFixed(2)+' / '+g.usage.monthly+' 欧':'')+'\n':'')+L.slice(0,15).map(function(r){var d=new Date(r.at);return (d.getMonth()+1)+'/'+d.getDate()+' '+hm(r.at)+(r.kind==='manual'?'（手动）':'')+' · '+outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'}))+(r.tok?' · '+(r.approx?'约 ':'')+r.tok+' token'+(r.cost?' · '+r.cost.toFixed(3)+' 欧':''):'')+' · '+r.model}).join('\n')}));
+  async function showLog(){var g=await api('/log'),u=g.usage||{};
+    el('bkr-loglist').innerHTML=g.log.slice(0,20).map(function(r){return '<div class="bks-l"><div><span>'+when(r.at)+(r.kind==='manual'?' · 手动':'')+'</span><span>'+(r.cost?'约 '+r.cost.toFixed(3)+' 欧':'')+'</span></div><p>'+esc(outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'})))+'</p></div>'}).join('');
+    return g.log.length?'本月约 '+(u.cost||0).toFixed(2)+' / '+u.monthly+' 欧 · 今天 '+u.used+' / '+u.budget+' token':'还没有唤醒过。'}
+  /* 复制要紧跟在点击后面（iPhone 的限制），所以展开时先把钥匙取好 */
+  var key='';
+  function copy(u,t){if(!key)throw new Error('还没连上管家，收起来再展开一次');return navigator.clipboard.writeText(S.url+u).then(function(){return t+'\n这个地址不要发给别人。'},function(){return '没能自动复制，请长按复制：\n'+S.url+u})}
+  function onOpen(id,fn){el('bks-'+id).addEventListener('toggle',function(){if(this.open&&S.on)run(fn).call(this.querySelector('.bks-r'))})}
+  onOpen('log',showLog);
+  onOpen('health',async function(){var h=await api('/health');key=h.key;el('bkv-health').textContent=h.last?when(h.last.at):'';return h.last?'最近一次：'+when(h.last.at)+'\n'+h.last.lines.join('\n'):'还没有收到过。'});
+  onOpen('seen',async function(){key=(await api('/seen')).key;return ''});
+  el('bkr-hcopy').addEventListener('click',run(function(){need();return copy('/health?k='+key,'地址已复制，粘贴到快捷指令里。')}));
+  el('bkr-hclear').addEventListener('click',run(async function(){need();await api('/health-clear',{});return '云端的健康小结已删除。要彻底停掉，把手机里的自动化也关掉。'}));
+  el('bkr-scopy').addEventListener('click',run(function(){need();var n=el('bkr-app').value.trim();if(!n)throw new Error('先写上 App 的名字');return copy('/seen?k='+key+'&app='+encodeURIComponent(n),'「'+n+'」的地址已复制，放进它自己的自动化里。')}));
+  el('bkr-slist').addEventListener('click',run(async function(){need();var L=(await api('/seen')).lines;return L.length?L.join('\n'):'昨天和今天都还没有记录。'}));
+  el('bkr-sclear').addEventListener('click',run(async function(){need();await api('/seen-clear',{});return '手机记录已清空。要彻底停掉，把手机里的自动化也关掉。'}));
+  el('bkr-show').addEventListener('click',function(){var t=el('bkr-token'),h=t.type==='password';t.type=h?'text':'password';this.textContent=h?'隐藏密码':'显示密码'});
   el('bkr-pages').addEventListener('click',openPages);
-  el('bkr-seen').addEventListener('click',run(async function(){need();var h=await api('/seen'),old=el('bkr-hbox');if(old)old.remove();
-    var w=document.createElement('div');w.id='bkr-hbox';w.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px';w.innerHTML='<div class="f-group" style="flex:1 1 100%;margin:0"><input type="text" autocapitalize="off" autocomplete="off" placeholder="App 名字"></div><button type="button" class="btn">复制这个 App 的地址</button><button type="button" class="btn">看看记了什么</button><button type="button" class="btn">清空记录</button>';el('bkr-st').after(w);
-    var b=w.querySelectorAll('button'),inp=w.querySelector('input');
-    b[0].addEventListener('click',function(){var n=inp.value.trim();if(!n){say('先在框里写上 App 的名字。');return}var u=S.url+'/seen?k='+h.key+'&app='+encodeURIComponent(n);navigator.clipboard.writeText(u).then(function(){say('「'+n+'」的地址已复制，放进它自己的自动化里。这个地址不要发给别人。')},function(){say('没能自动复制，请长按复制：\n'+u)})});
-    b[1].addEventListener('click',run(async function(){var L=(await api('/seen')).lines;return L.length?L.join('\n'):'昨天和今天都还没有记录。'}));
-    b[2].addEventListener('click',run(async function(){await api('/seen-clear',{});return '手机记录已清空。要彻底停掉，把手机里的自动化也关掉。'}));
-    return '手机打开某个 App 时记一笔，只记名字和时间，三天后自动消失。TA 醒来时知道有这份记录，想看才会看到。'}));
-  el('bkr-health').addEventListener('click',run(async function(){need();var h=await api('/health'),old=el('bkr-hbox');if(old)old.remove();
-    var w=document.createElement('div');w.id='bkr-hbox';w.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px';w.innerHTML='<button type="button" class="btn">复制健康地址</button><button type="button" class="btn">删除健康小结</button>';el('bkr-st').after(w);
-    w.children[0].addEventListener('click',function(){var u=S.url+'/health?k='+h.key;navigator.clipboard.writeText(u).then(function(){say('地址已复制，粘贴到快捷指令里。它相当于一把只能送健康小结的钥匙，不要发给别人。')},function(){say('没能自动复制，请长按复制：\n'+u)})});
-    w.children[1].addEventListener('click',run(async function(){await api('/health-clear',{});return '云端的健康小结已删除。要彻底停掉，把手机里的自动化也关掉。'}));
-    return h.last?'最近一次收到：'+new Date(h.last.at).toLocaleString('zh-CN')+'\n'+h.last.lines.join('\n'):'还没有收到过。复制下面的地址，放进 iPhone 的快捷指令。'}));
+  if(!S.on)['who','link'].forEach(function(k){el('bks-'+k).open=true});
   fill()}
 function need(){if(!S.on)throw new Error('先点「保存并同步」启用管家')}
 function say(t){el('bkr-st').textContent=t}
-function run(fn){return async function(){if(busy){toast('上一步还没做完');return}busy=true;say('请稍等…');try{say(await fn())}catch(e){say('没成功：'+((e&&e.message)||e))}finally{busy=false}}}
+function run(fn){return async function(){var at=this&&this.closest?(this.closest('.bks-r')||(this.closest('.bks-go'))):null;if(busy){toast('上一步还没做完');return}busy=true;(at||el('bks-top')).after(el('bkr-st'));say('请稍等…');try{say(await fn())}catch(e){say('没成功：'+((e&&e.message)||e))}finally{busy=false}}}
 async function enable(){
   var url=el('bkr-url').value.trim().replace(/\/+$/,''),token=el('bkr-token').value.trim(),fid=el('bkr-fid').value;
   if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
@@ -197,12 +203,13 @@ function usageLine(r,n,b){if(!r||!r.est)return '\n云端管家还是旧版，额
 function fill(){
   sw2(el('bkr-on'),S.on);sw2(el('bkr-web'),S.web);el('bkr-url').value=S.url;el('bkr-token').value=S.token;el('bkr-times').value=S.times.join(' ');el('bkr-budget').value=S.budget;el('bkr-monthly').value=S.monthly;el('bkr-price').value=S.price.join(' ');
   el('bkr-fid').innerHTML=_cfgs.map(function(c){return '<option value="'+esc(c.id)+'"'+(c.id===S.fid?' selected':'')+'>'+esc(cfgName(c))+'</option>'}).join('');
-  if(S.on&&S.syncAt)say('上次同步：'+new Date(S.syncAt).toLocaleString('zh-CN'))}
+  var c=cfgOf(S.fid);el('bkv-who').textContent=S.on&&c?cfgName(c)+' · 每天 '+S.times.length+' 次':'';el('bkv-cost').textContent='每月 '+S.monthly+' 欧';el('bkv-web').textContent=S.web?'开':'关';el('bkv-link').textContent=S.on?'已连接':'未连接';
+  if(!busy&&S.on&&S.syncAt){el('bks-top').before(el('bkr-st'));say('上次同步：'+when(S.syncAt))}}
 
 /* ── 启动 ── */
 function start(){
   var st=document.createElement('style');st.textContent='.mark-line[data-id$="_wk"] span{white-space:normal;overflow:visible;text-align:center;line-height:1.6}'
-   +'#bkp{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--sheet);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:var(--tx)}.bkp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + var(--satR)) 14px 10px;border-bottom:1px solid var(--line)}.bkp-h b{flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bkp-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px calc(24px + var(--sab))}#bkp details{border-bottom:1px solid var(--line)}#bkp details details{border:0}#bkp summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 2px;cursor:pointer;list-style:none}#bkp summary::-webkit-details-marker{display:none}#bkp summary b{overflow-wrap:anywhere;font-weight:600}#bkp i{font-style:normal;font-size:.76rem;color:var(--tx2);flex:none}.bkp-tx{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:0 2px 18px;font-size:.94rem}.bkp-src{font-size:.78rem;color:var(--tx2);padding:0 2px 16px}.bkp-src a{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}';document.head.appendChild(st);
+   +'#bkp{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--sheet);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:var(--tx)}.bkp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + var(--satR)) 14px 10px;border-bottom:1px solid var(--line)}.bkp-h b{flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bkp-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px calc(24px + var(--sab))}#bkp details{border-bottom:1px solid var(--line)}#bkp details details{border:0}#bkp summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 2px;cursor:pointer;list-style:none}#bkp summary::-webkit-details-marker{display:none}#bkp summary b{overflow-wrap:anywhere;font-weight:600}#bkp i{font-style:normal;font-size:.76rem;color:var(--tx2);flex:none}.bkp-tx{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:0 2px 18px;font-size:.94rem}.bks{padding-top:4px!important;padding-bottom:4px!important}#bt-card .card+.card{margin-top:12px}.bks>*+*{border-top:1px solid var(--line)}.bks summary,.bks-go{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;padding:15px 2px;cursor:pointer;list-style:none;background:none;border:0;color:var(--tx);font:inherit;text-align:left}.bks-go+.bks-go{border-top:1px solid var(--line)}.bks summary::-webkit-details-marker{display:none}.bks summary>span,.bks-go>span{flex:1}.bks summary i{font-style:normal;font-size:.78rem;color:var(--tx2);text-align:right;overflow-wrap:anywhere}.bks summary::after,.bks-go::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border:solid var(--tx3);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);transition:transform .2s}.bks details[open]>summary::after{transform:rotate(135deg)}.bks-b{padding:0 2px 16px}.bks-b .f-group{margin:0 0 14px}.bks-b .f-group:last-child{margin-bottom:0}.bks-b .tog{margin:0;padding:0;border:0}.bks-b .hint{margin:0 0 12px}.bks-b>.hint:last-child{margin-bottom:0}.bks-r{display:flex;flex-wrap:wrap;gap:8px}.bks-save{padding:16px 0 12px}.bks-save .btn{flex:1}#bkr-st{white-space:pre-line;margin:10px 0!important;overflow-wrap:anywhere;border:0}#bkr-st:empty{display:none}#bt-card>.sec-label+.card .tog{border:0;padding:0 0 14px}.bks-l{padding:10px 0}.bks-l+.bks-l{border-top:1px dashed var(--line)}.bks-l div{display:flex;justify-content:space-between;font-size:.72rem;color:var(--tx3);margin-bottom:3px}.bks-l p{margin:0;font-size:.86rem;line-height:1.65;color:var(--tx);overflow-wrap:anywhere}.bkp-src{font-size:.78rem;color:var(--tx2);padding:0 2px 16px}.bkp-src a{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}';document.head.appendChild(st);
   card();book().catch(function(){});
   window.addEventListener('ib-imported',function(){BK=null;S.pgDirty=true;book().catch(function(){})});
   var ic=document.querySelector('.dw-item[data-page="icode"]');if(ic){var it=document.createElement('div');it.className='dw-item';it.style.cssText='--dh:212';it.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 3.5v17M12 8h3.5M12 11.5h3.5"/></svg></span><span class="dw-en">Studio</span><span class="dw-cn">TA 的工作区</span>';it.addEventListener('click',openPages);ic.parentNode.insertBefore(it,ic)}
