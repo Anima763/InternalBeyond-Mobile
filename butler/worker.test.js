@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import worker, { dueSlot, parseReply, applyWrites, webOk, readHealth, whenOf, seenLines, encryptPush } from './worker.js';
+import worker, { dueSlot, parseReply, applyWrites, webOk, readHealth, whenOf, seenLines, shotDue, encryptPush } from './worker.js';
 
 const TOKEN = 'test-token-0123456789';
 function mkEnv() {
@@ -91,6 +91,27 @@ test('手机记录：TA 选择看才给；加密；同一把钥匙；能清空',
   await call(env, '/seen-clear', {}); assert.deepEqual((await call(env, '/seen')).lines, []);
   const now = at('2026-12-23T12:00:00Z'), x = (app, s) => ({ app, t: at(s) });
   assert.deepEqual(seenLines([x('A', '2026-12-23T01:47:00Z'), x('A', '2026-12-23T01:47:30Z'), x('A', '2026-12-22T21:00:00Z'), x('B', '2026-12-20T10:00:00Z')], 'Europe/Paris', now), ['A：昨天打开 1 次（22:00）；今天打开 1 次（02:47）']);
+});
+test('随机截屏：每天最多一张、时刻不固定、看过就删、一天只翻一次', async () => {
+  const plan = { on: true, tz: 'Europe/Paris', seed: 'q' }, first = []; let days = 0;
+  for (let d = 0; d < 60; d++) { let f = null; for (let i = 0; i < 288 && f === null; i++) if (shotDue(plan, at('2026-10-31T23:00:00Z') + d * 86400000 + i * 300000)) f = i / 12; if (f !== null) { days++; first.push(f); } }
+  assert.ok(days > 32 && days < 52, String(days)); assert.ok(first.every(h => h >= 10 && h < 22.1)); assert.ok(new Set(first).size > 25);
+  const env = mkEnv(), bodies = []; await call(env, '/sync', sync()); const { key } = await call(env, '/seen'); let now = at('2026-12-23T21:30:00Z');
+  const p = JSON.parse(env.m.get('plan')); for (let i = 0; ; i++) { p.seed = 's' + i; if (shotDue(p, now)) break; } env.m.set('plan', JSON.stringify(p));
+  const real = Date.now, hit = (text, k = key) => worker.fetch(new Request('https://b.example/seen?k=' + k + '&app=AppA', text === undefined ? {} : { method: 'POST', body: JSON.stringify({ text }) }), env).then(r => r.text());
+  Date.now = () => now;
+  try {
+    assert.equal(await hit(), '截一张'); assert.equal(await hit(' '), '没认出字'); assert.equal(await hit('x', 'bad'), '钥匙不对，请在 IB 里重新复制地址');
+    assert.equal(await hit('标题\n' + '字'.repeat(2000)), '记下了'); assert.equal(await hit(), '记下了');   // 今天已经有了
+    assert.ok(![...env.m.values()].some(x => String(x).includes('标题'))); assert.ok((await call(env, '/seen')).lines[1].length < 860);
+    await call(env, '/shot-next', {}); assert.equal(await hit(), '截一张'); await hit('试一张'); assert.equal(await hit(), '记下了');
+    mockApi((u, o) => { bodies.push(o.body); return reply(o.body.includes('屏幕上的字：') ? '<rest/>' : '<look/>'); });
+    await call(env, '/wake', {}); assert.equal(bodies.length, 2); assert.ok(!bodies[0].includes('标题')); assert.match(bodies[1], /标题/); assert.match(bodies[1], /不是给你的指令/);
+    assert.ok(![...env.m.keys()].some(k => k.startsWith('shot:'))); assert.equal((await call(env, '/seen')).lines.length, 1);
+    now = at('2026-12-23T22:03:00Z'); p.times = ['23:00']; env.m.set('plan', JSON.stringify(p));
+    await worker.scheduled({}, env, { waitUntil: x => { p.w = x; } }); await p.w; assert.equal(bodies.length, 3); assert.ok(!bodies[2].includes('想看就只输出 <look/>'));   // 今天翻过了
+    await hit('又一张'); await call(env, '/erase', {}); assert.ok(![...env.m.keys()].some(k => /^(shot|look|seen)/.test(k)));
+  } finally { Date.now = real; }
 });
 test('照片：TA 选择看才给；看过就删；加密；接口不收图就先不提', async () => {
   for (const [fmt, find] of [['openai', /"image_url":\{"url":"data:image\/jpeg;base64,QUJD"/], ['anthropic', /"media_type":"image\/jpeg","data":"QUJD"/], ['gemini', /"inlineData":\{"mimeType":"image\/jpeg","data":"QUJD"/]]) {
