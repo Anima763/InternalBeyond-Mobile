@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 6;
+const VERSION = 7;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -50,6 +50,7 @@ async function route(req, env, ctx) {
     if (h.lines.length) await env.KV.put('health', await seal(env, { at: Date.now(), lines: h.lines }));
     return new Response((h.lines.length ? '收到了：\n' + h.lines.join('\n') : '没有收到能用的数据') + (h.bad.length ? '\n没看懂：\n' + h.bad.join('\n') : ''), { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
   }
+  if (p === '/health' && url.searchParams.has('k')) return new Response('地址是对的，但方法要选 POST，请求体选 JSON', { status: 405, headers: CORS });
   if (!await authed(req, env)) return json({ error: '管家密码不对' }, 401);
   const m = req.method + ' ' + p;
 
@@ -247,17 +248,18 @@ export function readHealth(b) {
       const all = val.map((v, i) => [v, whenOf(a[i]), whenOf(z[i])]);
       if (all.some(x => x[1] == null || x[2] == null)) bad.push('睡眠时间：' + a[0].slice(0, 40));
       else {                                          // 手表和手机可能各记一份：重叠的只算一次；躺着没睡、醒着的不算
-        const seg = all.filter(x => !/清醒|在床|卧床|床上|awake|in ?bed/i.test(x[0]) && x[2] > x[1]).map(x => x.slice(1)).sort((x, y) => x[0] - y[0]), u = [];
+        const last = Math.max(...all.map(x => x[2]));   // 「最近 1 天」会从昨天零点算起，带进前一晚：只留最后 16 小时内结束的
+        const seg = all.filter(x => x[2] > last - 16 * 3600000 && !/清醒|在床|卧床|床上|awake|in ?bed/i.test(x[0]) && x[2] > x[1]).map(x => x.slice(1)).sort((x, y) => x[0] - y[0]), u = [];
         for (const x of seg) { const l = u[u.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else u.push([...x]); }
         const min = Math.round(u.reduce((n, x) => n + x[1] - x[0], 0) / 60000), hm = t => new Date(t).toISOString().slice(11, 16);
-        if (min > 0 && min <= 1440) lines.push('过去一天睡了 ' + Math.floor(min / 60) + ' 小时 ' + min % 60 + ' 分（' + hm(u[0][0]) + ' 入睡，' + hm(u[u.length - 1][1]) + ' 最后一次醒来）');
+        if (min > 0 && min <= 1440) lines.push('最近一次睡眠共 ' + Math.floor(min / 60) + ' 小时 ' + min % 60 + ' 分（' + hm(u[0][0]) + ' 入睡，' + hm(u[u.length - 1][1]) + ' 最后一次醒来）');
         else bad.push(min ? '睡眠：加起来超过一天，检查日期筛选' : '睡眠：只有躺下或醒着的记录');
       }
     }
   }
   const sum = v => Math.round(v.reduce((x, y) => x + y, 0)), st = nums('steps', '步数'), ex = nums('exercise', '锻炼'), hr = nums('heart', '静息心率');
-  if (st.length) lines.push('过去一天走了 ' + sum(st) + ' 步');
-  if (ex.length) lines.push('过去一天锻炼 ' + sum(ex) + ' 分钟');
+  if (st.length) lines.push('从昨天到现在走了 ' + sum(st) + ' 步');
+  if (ex.length) lines.push('从昨天到现在锻炼 ' + sum(ex) + ' 分钟');
   if (hr.length) lines.push('静息心率约 ' + Math.round(hr.reduce((x, y) => x + y, 0) / hr.length) + ' 次/分');
   return { lines, bad };
 }

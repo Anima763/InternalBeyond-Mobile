@@ -68,12 +68,13 @@ test('工作区：加密存放、下次醒来看得到、和发消息可以同�
   await call(env, '/pages', { fid: 'f1', list }, env.BUTLER_TOKEN); assert.equal((await call(env, '/pages?fid=f1', undefined, env.BUTLER_TOKEN)).list.length, 2);
 });
 test('健康小结：单独的钥匙、重叠只算一次、看不懂就说、加密存放、醒来看得到', async () => {
-  const b = { sleep: '核心\n深度\n清醒\n睡眠', sleep_start: '2026年12月23日 01:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 02:00', sleep_end: '2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 05:20\n2026年12月23日 06:40', steps: '1,200 步\n7000', exercise: '12 分钟', heart: ['58', '62'] };
-  assert.deepEqual(readHealth(b), { lines: ['过去一天睡了 5 小时 40 分（01:00 入睡，06:40 最后一次醒来）', '过去一天走了 8200 步', '过去一天锻炼 12 分钟', '静息心率约 60 次/分'], bad: [] });
+  const b = { sleep: '睡眠\n核心\n深度\n清醒\n睡眠', sleep_start: '2026年12月22日 02:00\n2026年12月23日 01:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 02:00', sleep_end: '2026年12月22日 09:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 05:20\n2026年12月23日 06:40', steps: '1,200 步\n7000', exercise: '12 分钟', heart: ['58', '62'] };
+  assert.deepEqual(readHealth(b), { lines: ['最近一次睡眠共 5 小时 40 分（01:00 入睡，06:40 最后一次醒来）', '从昨天到现在走了 8200 步', '从昨天到现在锻炼 12 分钟', '静息心率约 60 次/分'], bad: [] });
   assert.deepEqual(readHealth({ sleep: 'x', steps: 'abc', exercise: '' }), { lines: [], bad: ['睡眠：三项条数对不上（1 / 0 / 0）', '步数：abc'] });
   const t = Date.UTC(2026, 11, 23, 13, 5); for (const s of ['2026年12月23日 下午1:05', '2026-12-23T13:05:00+01:00', '2026/12/23 13:05', '23 Dec 2026 at 13:05', 'Dec 23, 2026 at 1:05\u202fPM']) assert.equal(whenOf(s), t, s);
   const env = mkEnv(); await call(env, '/sync', sync()); const { key } = await call(env, '/health');
   const post = (k, body) => worker.fetch(new Request('https://b.example/health?k=' + k, { method: 'POST', body: JSON.stringify(body) }), env);
+  assert.equal((await worker.fetch(new Request('https://b.example/health?k=' + key), env)).status, 405);
   assert.equal((await post('bad', b)).status, 401); assert.equal((await call(env, '/log', undefined, key)).status, 401);   // 健康钥匙进不了别的接口
   assert.match(await (await post(key, b)).text(), /收到了[\s\S]*8200/); assert.ok(!env.m.get('health').includes('8200'));
   let body; mockApi((u, o) => { body = o.body; return reply('<rest/>'); }); await call(env, '/wake', {}); assert.match(body, /身体小结[\s\S]*5 小时 40 分/);
