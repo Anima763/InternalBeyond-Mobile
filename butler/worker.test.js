@@ -35,9 +35,10 @@ test('到点判断：夏令时、跨零点、只叫一次、不补叫', () => {
   assert.equal(dueSlot({ ...p, on: false }, {}, at('2026-12-23T09:03:00Z')), null);
 });
 test('回复解析', () => {
-  assert.deepEqual(parseReply('<think>要不要 <pass/>？还是说吧</think>早'), ['早']);
-  assert.deepEqual(parseReply('<pass/>'), []);
-  assert.deepEqual(parseReply('一\n---\n二'), ['一', '二']);
+  assert.deepEqual(parseReply('<think>要不要 <pass/>？还是说吧</think>早').parts, ['早']);
+  assert.deepEqual(parseReply('<pass/>'), { parts: [], note: '' });
+  assert.deepEqual(parseReply('<pass>让你\n多睡会儿</pass>'), { parts: [], note: '让你 多睡会儿' });
+  assert.deepEqual(parseReply('一\n---\n二').parts, ['一', '二']);
   assert.throws(() => parseReply('  '));
 });
 test('密码、加密存储、清空', async () => {
@@ -57,13 +58,21 @@ test('选择不联系：不留消息、不推送、当天不再叫', async () =>
   assert.equal((await call(env, '/inbox')).messages.length, 0);
   assert.equal((await call(env, '/log')).log[0].result, 'pass');
 });
+test('沉默时的留言：加密存放，你看得到，TA 下次醒来也知道', async () => {
+  const env = mkEnv(); let body; await call(env, '/sync', sync());
+  mockApi((u, o) => { body = o.body; return reply('<pass>让你多睡会儿</pass>'); });
+  await call(env, '/wake', {});
+  assert.ok(!env.m.get('log').includes('多睡')); assert.equal((await call(env, '/log')).log[0].note, '让你多睡会儿');
+  await call(env, '/wake', {}); assert.match(body, /你选择不联系，留言：让你多睡会儿/);
+  await call(env, '/log'); assert.ok(!env.m.get('log').includes('多睡'));
+});
 test('失败最多试 3 次，不伪造消息，日志不漏 Key', async () => {
   const env = mkEnv(); let n = 0; await call(env, '/sync', sync());
   mockApi(() => { n++; return new Response('bad key sk-secret', { status: 401 }); });
   for (let i = 0; i < 6; i++) await runCron(env, at('2026-12-23T09:00:00Z') + i * 300000);
   assert.equal(n, 3);
   assert.equal((await call(env, '/inbox')).messages.length, 0);
-  const log = (await call(env, '/log')).log; assert.equal(log[0].result, 'error'); assert.ok(!JSON.stringify(log).includes('sk-secret'));
+  const log = (await call(env, '/log')).log; assert.equal(log[0].result, 'error'); assert.equal(new Set(log.map(r => r.key)).size, 1); assert.ok(!JSON.stringify(log).includes('sk-secret'));
 });
 test('选择联系：三种接口格式都能进收件箱，收取后清掉', async () => {
   const R = { openai: { choices: [{ message: { content: '在想你' } }] }, anthropic: { content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: '在想你' }] }, gemini: { candidates: [{ content: { parts: [{ text: 'x', thought: true }, { text: '在想你' }] } }] } };

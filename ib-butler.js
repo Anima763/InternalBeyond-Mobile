@@ -4,7 +4,7 @@
 (function(){'use strict';
 var LS='ib_butler',S=load(),busy=false,lastPull=0;
 function load(){var o={};try{o=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){}
-  return Object.assign({on:false,url:'',token:'',fid:'',times:['10:00','21:30'],since:0,mark:'',syncAt:0,seen:[]},o)}
+  return Object.assign({on:false,url:'',token:'',fid:'',times:['10:00','21:30'],since:0,mark:'',syncAt:0,seen:[],logAt:0,wk:[]},o)}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
 function el(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -33,7 +33,7 @@ async function sync(){
   if(!cfg.apiKey)throw new Error('这位 TA 还没填 API Key');
   var snap=await snapshot(cfg);
   await api('/sync',{plan:{on:true,times:S.times,tz:snap.tz,since:S.since},snapshot:snap});
-  S.mark=mark(cfg,snap.lastTs);S.syncAt=Date.now();save()}
+  var lm=await dbLastByFriend(cfg.id);S.mark=mark(cfg,(lm&&lm.timestamp)||0);S.syncAt=Date.now();save()}
 function mark(cfg,ts){return [cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length].join('|')}
 async function autoSync(gap){
   if(!S.on||busy||_sending||Date.now()-S.syncAt<gap)return;
@@ -52,8 +52,22 @@ async function pull0(){
       await dbPut('chatMessages',am);S.seen=S.seen.concat(m.id).slice(-200);save();n++;last=cfg;show(cfg,am)}
     ack.push(m.id)}
   if(ack.length)await api('/ack',{ids:ack});
+  try{await traces()}catch(e){}
   if(n){try{_friendsBump()}catch(e){}toast(cfgName(last)+' 给你发来'+(n>1?n+' 条消息':'一条消息'))}
   return n}
+/* 没有发消息的那几次唤醒，在聊天里留一行小记录（标记行：不算消息，不会发给 TA） */
+async function traces(){
+  var log=(await api('/log')).log||[],done={},top=S.logAt;
+  for(var i=0;i<log.length;i++){var r=log[i],k=r.key||('at '+r.at);if(done[k])continue;done[k]=1;/* 新的在前：同一次到点只看最后的结果 */
+    if(r.at<=S.logAt)continue;top=Math.max(top,r.at);
+    var id='msg_'+r.at+'_wk',cfg=cfgOf(r.fid||S.fid);if(!cfg)continue;/* 编号要以 msg_时间 开头：IB 按编号排先后 */
+    var old=S.wk.find(function(x){return x[0]===k});if(old){await dbDelete('chatMessages',old[1]);S.wk=S.wk.filter(function(x){return x!==old})}
+    if(r.result==='sent')continue;S.wk=S.wk.concat([[k,id]]).slice(-20);
+    var line=hm(r.at)+' · '+outcome(r,cfgName(cfg)),am={id:id,role:'user',content:'[管家记录] '+line,friendId:cfg.id,timestamp:r.at,mark:{app:'butler',kind:'butler',label:line.slice(0,140)}};
+    await dbPut('chatMessages',am);show(cfg,am)}
+  if(top!==S.logAt){S.logAt=top;save()}}
+function hm(t){var d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
+function outcome(r,name){return r.result==='sent'?name+' 醒来，给你发了消息'+(r.detail?'（'+r.detail+'）':''):r.result==='pass'?name+' 醒来，这次没有找你'+(r.note?'，留了一句：「'+r.note+'」':''):'技术故障，没能叫醒 '+name+(r.detail?'：'+String(r.detail).slice(0,60):'')}
 function show(cfg,am){try{
   if(!_activeCfg||_activeCfg.id!==cfg.id||_activeThread||_msgs.some(function(x){return x.id===am.id}))return;
   var prev=_msgs[_msgs.length-1]||null;if(prev&&(prev.timestamp||0)>am.timestamp)return;/* 后面已经聊过了：下次打开对话时按时间归位 */
@@ -75,7 +89,7 @@ function card(){
   var sec=el('sec-api-presence');if(!sec||el('bt-card'))return;
   var w=document.createElement('div');w.id='bt-card';
   w.innerHTML='<div class="sec-label">管家 — 关掉 IB 也能叫醒 TA</div><div class="card">'
-   +'<div class="tog"><div class="tog-m"><div class="tog-t">启用管家</div><div class="tog-s">每天到点，由你自己部署的云端管家去叫醒 TA，TA 自己决定要不要找你；不想说话时不会打扰你。每次叫醒都会调用一次 TA 的 API，选择不找你也算。开启后，TA 的 API Key、人设、记忆摘录和最近 20 条聊天会加密存到你自己的 Cloudflare。关掉时云端资料一并删除。</div></div><div class="sw2" id="bkr-on"></div></div>'
+   +'<div class="tog"><div class="tog-m"><div class="tog-t">启用管家</div><div class="tog-s">每天到点，由你自己部署的云端管家去叫醒 TA，TA 自己决定要不要找你；不想说话时不会打扰你，只在聊天里留一行小记录。每次叫醒都会调用一次 TA 的 API，选择不找你也算。开启后，TA 的 API Key、人设、记忆摘录和最近 20 条聊天会加密存到你自己的 Cloudflare。关掉时云端资料一并删除。</div></div><div class="sw2" id="bkr-on"></div></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>管家地址</label><input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>管家密码 <span class="lb-note">（和 Cloudflare 里的 BUTLER_TOKEN 一样）</span></label><input type="text" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false"><div style="margin-top:8px"><button type="button" class="btn" id="bkr-gen">生成并复制</button></div></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>叫醒谁</label><div class="sel"><select id="bkr-fid"></select></div></div>'
@@ -96,10 +110,10 @@ function card(){
   el('bkr-push').addEventListener('click',run(async function(){need();await subscribe();return '通知已开启，手机上应该弹出了一条管家的测试通知。'}));
   el('bkr-wake').addEventListener('click',run(async function(){need();say('正在叫醒 TA，可能要等一两分钟…');await sync();var r=await api('/wake',{});
     if(r.result==='error')throw new Error('没叫醒（技术问题，不是 TA 的意思）：'+r.detail);
-    if(r.result==='pass')return '叫醒了。TA 这次选择不说话。';
+    if(r.result==='pass'){await pull(true);return outcome({result:'pass',note:(((await api('/log')).log||[])[0]||{}).note},cfgName(cfgOf(S.fid)))}
     await pull(true);return '叫醒了，TA 给你发了消息，去聊天里看看。'+(r.detail?'\n'+r.detail:'')}));
   el('bkr-log').addEventListener('click',run(async function(){need();var L=(await api('/log')).log;if(!L.length)return '还没有唤醒过。';
-    return L.slice(0,15).map(function(r){var d=new Date(r.at);return (d.getMonth()+1)+'/'+d.getDate()+' '+pad2(d.getHours())+':'+pad2(d.getMinutes())+(r.kind==='manual'?'（手动）':'')+' · '+(r.result==='sent'?'找你了'+(r.detail?'，'+r.detail:''):r.result==='pass'?'这次没有找你':'技术故障：'+r.detail)+' · '+r.model}).join('\n')}));
+    return L.slice(0,15).map(function(r){var d=new Date(r.at);return (d.getMonth()+1)+'/'+d.getDate()+' '+hm(r.at)+(r.kind==='manual'?'（手动）':'')+' · '+outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'}))+' · '+r.model}).join('\n')}));
   fill()}
 function need(){if(!S.on)throw new Error('先点「保存并同步」启用管家')}
 function say(t){el('bkr-st').textContent=t}
@@ -122,6 +136,7 @@ function fill(){
 
 /* ── 启动 ── */
 function start(){
+  var st=document.createElement('style');st.textContent='.mark-line[data-id$="_wk"] span{white-space:normal;overflow:visible;text-align:center;line-height:1.6}';document.head.appendChild(st);
   card();
   var nav=document.querySelectorAll('[data-page="api"]');nav.forEach(function(b){b.addEventListener('click',function(){if(!busy)fill()})});
   function wake(){pull(false).catch(function(){})}

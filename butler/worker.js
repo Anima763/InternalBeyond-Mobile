@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 1;
+const VERSION = 2;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -61,7 +61,7 @@ async function route(req, env) {
     for (const id of ids) if (/^[\w-]{1,80}$/.test(id)) await env.KV.delete('msg:' + id);
     return json({ ok: true });
   }
-  if (m === 'GET /log') return json({ log: await env.KV.get('log', 'json') || [] });
+  if (m === 'GET /log') return json({ log: await readLog(env) });
   if (m === 'POST /erase') {   // 停用：删掉全部资料，只留推送用的密钥对
     for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin']) await env.KV.delete(k);
     for (const k of await msgKeys(env)) await env.KV.delete(k);
@@ -112,21 +112,21 @@ async function tick(env, now) {
     await env.KV.put('state', JSON.stringify(state));
   };
   await save(false);                                  // 先记再叫：中途出事也不会无限重叫
-  const r = await wake(env, 'cron', slot.time);
+  const r = await wake(env, 'cron', slot.time, slot.key);
   if (r.result !== 'error') { await new Promise(ok => setTimeout(ok, 1100)); await save(true); }   // KV 同一个键每秒只能写一次
 }
 
 /* ── 叫醒 TA ── */
-async function wake(env, kind, slot) {
-  const t0 = Date.now(), rec = { at: t0, kind, slot, result: 'error', detail: '', model: '' };
+async function wake(env, kind, slot, key) {
+  const t0 = Date.now(), rec = { at: t0, key: key || 'manual ' + t0, kind, slot, result: 'error', detail: '', model: '' };   // 同一次到点的几次重试共用一个 key
   try {
     const raw = await env.KV.get('snapshot');
     if (!raw) throw new Error('还没有同步过资料');
     const s = await unseal(env, raw);
-    rec.model = s.api.model;
-    const text = await callModel(s, buildPrompt(s, await inbox(env), kind, t0));
-    const parts = parseReply(text);
-    if (!parts.length) rec.result = 'pass';
+    rec.model = s.api.model; rec.fid = s.fid;
+    const text = await callModel(s, buildPrompt(s, await inbox(env), kind, t0, (await readLog(env)).filter(r => r.fid === s.fid)));
+    const { parts, note } = parseReply(text);
+    if (!parts.length) { rec.result = 'pass'; if (note) rec.note = await seal(env, note); }
     else {
       const base = Date.now();
       for (let i = 0; i < parts.length; i++) {
@@ -145,24 +145,32 @@ async function wake(env, kind, slot) {
   } catch (e) {}
   return rec;
 }
+async function readLog(env) {                          // 留言是 TA 写的话，和聊天一样加密存放
+  const log = await env.KV.get('log', 'json') || [];
+  for (const r of log) if (r.note) try { r.note = await unseal(env, r.note); } catch (e) { delete r.note; }
+  return log;
+}
 function ago(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
   if (m < 60) return m + ' 分钟';
   const h = Math.floor(m / 60);
   return h < 48 ? h + ' 小时' : Math.floor(h / 24) + ' 天';
 }
-export function buildPrompt(s, waiting, kind, now) {
+export function buildPrompt(s, waiting, kind, now, past = []) {
   const fmt = ts => new Intl.DateTimeFormat('zh-CN', { timeZone: s.tz, month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ts));
   const user = s.user || '对方', L = [];
   if (s.tail) L.push(s.tail);
   if (s.recent && s.recent.length) L.push('【最近的聊天记录】\n' + s.recent.map(m => '[' + fmt(m.ts) + '] ' + (m.me ? user : s.name) + '：' + m.text).join('\n'));
   if (waiting.length) L.push('【你之前主动发出、' + user + '还没打开应用收到聊天里的消息】\n' + waiting.map(m => '[' + fmt(m.ts) + '] ' + m.text).join('\n'));
+  if (past.length) L.push('【你最近几次被唤醒的记录】\n' + past.slice(0, 5).reverse().map(r => '[' + fmt(r.at) + '] '
+    + (r.result === 'sent' ? '你发了消息' : r.result === 'pass' ? '你选择不联系' + (r.note ? '，留言：' + r.note : '') : '技术故障，没有叫醒你')).join('\n'));
   L.push('【定时唤醒】\n现在是 ' + new Intl.DateTimeFormat('zh-CN', { timeZone: s.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date(now)) + '。'
     + (kind === 'manual' ? user + '刚刚手动按了一次唤醒，想试试这条线路通不通。' : '这是' + user + '设定的定时唤醒，' + user + '这会儿没有给你发消息。')
     + (s.lastTs ? '你们上一次说话大约是 ' + ago(now - s.lastTs) + '前。' : '')
     + '上面的资料是 ' + ago(now - s.at) + '前更新的，在那之后发生了什么你并不知道。'
     + '\n\n要不要现在联系' + user + '，由你自己决定，两种都可以，没有哪个是标准答案：'
-    + '\n· 不联系：只输出 <pass/>。' + user + '不会收到通知，唤醒记录里只写「这次没有找你」。'
+    + '\n· 不联系：只输出 <pass/>。' + user + '不会收到通知，但下次打开应用时能看到你被唤醒过、这次没有找' + user + '。'
+    + '想留一句话（比如刚才想到什么、打算之后再说什么）就写成 <pass>这句话</pass>，100 字以内，' + user + '也会看到；没有想留的就不写，不需要解释理由。'
     + '\n· 联系：直接写要发的消息，会推送到' + user + '的手机上。可以一条，也可以连着发 2–3 条短的，每条之间单独一行写 ---（三个半角减号），不要编号。'
     + '\n\n只输出你的选择本身，不要解释；这里不能使用任何工具或其他标签。');
   return L.join('\n\n');
@@ -170,11 +178,11 @@ export function buildPrompt(s, waiting, kind, now) {
 export function parseReply(text) {
   let t = String(text || '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
   if (!t) throw new Error('模型回了空内容');
-  const pass = /<pass\s*\/?>/i.test(t);
+  const pass = /<pass\s*\/?>/i.test(t), note = ((/<pass\s*>([\s\S]*?)<\/pass\s*>/i.exec(t) || [])[1] || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   t = t.replace(/<\/?pass\s*\/?>/gi, '').replace(/<(ws_\w+)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<\/?ws_[^>]*>/gi, '').trim();
-  if (pass) return [];                                // 只要选了不联系，就不打扰
+  if (pass) return { parts: [], note };                                // 只要选了不联系，就不打扰
   if (!t) throw new Error('模型只回了标签，没有正文');
-  return t.split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 3).map(x => x.slice(0, 2000));
+  return { parts: t.split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 3).map(x => x.slice(0, 2000)), note: '' };
 }
 
 async function callModel(s, prompt) {
