@@ -125,7 +125,7 @@ test('一起读书：想法先扣下、第一反应锁住、下次才揭晓、�
     const b = JSON.parse(o.body); apis.push(b.api_name); assert.equal(o.headers.Authorization, 'Bearer ' + key); assert.equal(b.skill_version, '1.0.7');
     if (wrDown || (noteDown && b.api_name === '/review/list/mine')) return Response.json({ errcode: -1, errmsg: '钥匙 ' + key + ' 失效' });
     if (b.api_name === '/shelf/sync') return Response.json({ books: [{ bookId: 'b1', title: '某书', author: '某人', readUpdateTime: sec(1) }, { bookId: 'b2', title: '私密书', secret: 1, readUpdateTime: sec(1) }, { bookId: 'b3', title: '旧书', readUpdateTime: sec(999) }] });
-    if (b.api_name === '/user/notebooks') return Response.json({ books: [{ bookId: 'b4', book: { title: '没进书架', author: '' }, sort: sec(5) }, { bookId: 'b2', book: { title: '私密书' }, sort: sec(1) }] });
+    if (b.api_name === '/user/notebooks') return Response.json({ books: [{ bookId: 'b4', book: { title: '没进书架', author: '' }, noteCount: 3, sort: sec(5) }, { bookId: 'b2', book: { title: '私密书' }, sort: sec(1) }] });
     if (b.bookId === 'b4' || b.bookid === 'b4') return Response.json(b.api_name === '/book/bookmarklist' ? { updated: [{ bookmarkId: 'n1', markText: '架外一句', createTime: sec(5), colorStyle: 1 }] } : {});
     if (b.api_name === '/book/bookmarklist') { assert.equal(b.bookId, 'b1'); return Response.json({ chapters: [{ chapterUid: 3, chapterIdx: 3, title: '第三章' }], updated: [{ bookmarkId: 'm1', chapterUid: 3, markText: '天黑了', range: '20-23', createTime: sec(3), colorStyle: 1 }, { bookmarkId: 'm2', chapterUid: 3, markText: '他说一切都好', range: '100-106', createTime: sec(1), colorStyle: 4 }, { bookmarkId: 'm3', chapterUid: 3, markText: '后来的事', range: '900-904', createTime: sec(1), colorStyle: 1 }] }); }
     if (b.api_name === '/review/list/mine') return Response.json({ reviews: notes, hasMore: 0 });
@@ -136,6 +136,8 @@ test('一起读书：想法先扣下、第一反应锁住、下次才揭晓、�
   await call(env, '/weread', { key }); assert.ok(![...env.m.values()].some(v => String(v).includes(key)));
   const c = await call(env, '/weread'); assert.deepEqual(c.colors.map(x => x.color).sort(), ['1', '4']); assert.ok(!JSON.stringify(c).includes(key)); assert.deepEqual(c.info, { hidden: ['私密书'], books: ['某书', '没进书架'], failed: 0 });
   await call(env, '/weread', { color: '4' });
+  const lib = await call(env, '/books'); assert.deepEqual(lib.books.map(b => [b.title, b.secret, b.marks]).sort(), [['旧书', false, 0], ['某书', false, 0], ['没进书架', false, 3], ['私密书', true, 0]].sort());
+  const one = await call(env, '/book?id=b1'); assert.equal(one.marks.length, 3); assert.equal(one.notes[0].on, 'm2'); assert.equal(one.notes[1].on, ''); assert.ok(!JSON.stringify([lib, one]).includes(key)); apis.length = 0;
   answer = b => b.includes('你刚才选择了翻看') ? '<view n="1">他太平静了</view>' : '<book/>';
   await call(env, '/wake', {}); assert.equal(bodies.length, 2);
   for (const b of bodies) { assert.match(b, /他说一切都好/); assert.match(b, /在这之前U划过的：「天黑了」/); assert.match(b, /读到 34%，今天读了约 40 分钟/); assert.ok(!/撒谎|可疑|私密书|旧书/.test(b)); }

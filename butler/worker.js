@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 12;
+const VERSION = 13;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -116,6 +116,22 @@ async function route(req, env, ctx) {
       const last = {}, info = {}; for (const b of await readBooks(c.key, (plan && plan.tz) || 'UTC', Date.now(), info)) for (const x of b.marks) if (!last[x.color] || last[x.color].at < x.at) last[x.color] = { color: x.color, at: x.at, text: x.text.slice(0, 40), title: b.title };
       return json({ on: true, color: c.color, colors: Object.values(last).sort((a, b) => b.at - a.at), info });
     } catch (e) { return json({ on: true, color: c.color, colors: [], err: errText(e) }); }
+  }
+  if (m === 'GET /books' || m === 'GET /book') {       // 书房：只给用户自己看，所以私密的书也列出来
+    const c = await wrConf(env); if (!c) return json({ error: '还没连上微信读书' }, 400);
+    try {
+      if (m === 'GET /book') {
+        const id = url.searchParams.get('id') || ''; if (!id) return json({ error: '没有说是哪本书' }, 400);
+        const [b, i] = await Promise.all([bookOf(c.key, { bookId: id }, Date.now()), wr(c.key, '/book/info', { bookId: id }).catch(() => ({}))]);
+        return json({ id, color: c.color, progress: b.progress, total: b.total, days: b.days, intro: String(i.intro || '').trim().slice(0, 1500), link: String(i.readerLink || i.deepLink || ''), marks: b.marks, notes: b.notes.map(n => ({ ...n, on: (b.marks.find(x => about(n, x)) || {}).id || '' })) });
+      }
+      const books = async () => { const L = []; let lastSort; for (let k = 0; k < 6; k++) { const r = await wr(c.key, '/user/notebooks', { count: 100, ...(lastSort ? { lastSort } : {}) }), g = arr(r.books); L.push(...g); const s = g.length && g[g.length - 1].sort; if (Number(r.hasMore) !== 1 || !s || s === lastSort) break; lastSort = s; } return L; };
+      const [sh, nb, wk] = await Promise.all([wr(c.key, '/shelf/sync'), books(), wr(c.key, '/readdata/detail', { mode: 'weekly' }).catch(() => ({}))]), all = new Map();
+      const put = (id, x) => all.set(id, { ...(all.get(id) || { id, marks: 0, notes: 0, progress: null, secret: false, shelf: false }), ...x });
+      for (const b of arr(sh.books)) if (b && b.bookId) put(String(b.bookId), { title: String(b.title || ''), author: String(b.author || ''), cover: String(b.cover || ''), at: ms(b.readUpdateTime), secret: Number(b.secret) === 1, done: Number(b.finishReading) === 1, shelf: true });
+      for (const x of nb) if (x && x.bookId) { const id = String(x.bookId), k = x.book || {}, was = all.get(id); put(id, { ...(was ? {} : { title: String(k.title || ''), author: String(k.author || ''), cover: String(k.cover || '') }), at: Math.max(ms(x.sort), (was && was.at) || 0), marks: Number(x.noteCount) || 0, notes: Number(x.reviewCount) || 0, progress: x.readingProgress === undefined ? null : Number(x.readingProgress) }); }
+      return json({ books: [...all.values()].sort((a, b) => b.at - a.at), week: { sec: Number(wk.totalReadTime) || 0, days: Number(wk.readDays) || 0 } });
+    } catch (e) { return json({ error: errText(e) }, 502); }
   }
   if (m === 'POST /weread') {
     const b = await req.json(), old = await wrConf(env);
@@ -339,20 +355,20 @@ export async function readBooks(key, tz, now, info = {}) {
   info.hidden = near.filter(hidden).map(b => String(b.title || '')).slice(0, 5);   // 设为私密的书不看
   const shelf = near.filter(b => !hidden(b)).slice(0, 4);
   info.books = shelf.map(b => String(b.title || ''));
-  const out = await Promise.all(shelf.map(async b => {
-    const id = String(b.bookId), mine = async () => { const L = []; let synckey = 0; for (let i = 0; i < 3; i++) { const r = await wr(key, '/review/list/mine', { bookid: id, count: 100, synckey }); L.push(...arr(r.reviews)); if (Number(r.hasMore) !== 1 || !r.synckey || r.synckey === synckey) break; synckey = r.synckey; } return L; };
-    try {                                              // 划线和想法要一起拿到才用：缺了一边，就分不清哪条想法该先扣下
-      const [bm, rv, ri] = await Promise.all([wr(key, '/book/bookmarklist', { bookId: id }), mine(), wr(key, '/book/readinfo', { bookId: id }).catch(() => ({}))]);
-      const ch = Object.fromEntries(arr(bm.chapters).map(c => [String(c.chapterUid), c]));
-      const day = arr((ri.readDetail || {}).data).find(d => local('Asia/Shanghai', ms(d.readDate)).day === local('Asia/Shanghai', now).day);   // 微信读书按北京时间分天
-      return { id, title: String(b.title || ''), author: String(b.author || ''), at: ms(b.t), progress: ri.readingProgress === undefined ? null : Number(ri.readingProgress), today: Math.round((Number(day && day.readTime) || 0) / 60),
-        marks: arr(bm.updated).filter(x => x && x.markText).map(x => { const c = ch[String(x.chapterUid)] || {}; return { id: String(x.bookmarkId), chu: String(x.chapterUid), idx: Number(c.chapterIdx) || 0, chapter: String(c.title || ''), text: String(x.markText).trim(), at: ms(x.createTime), range: span2(x.range), color: String(x.colorStyle === undefined ? '' : x.colorStyle) }; }),
-        notes: rv.map(x => (x && x.review) || {}).filter(x => String(x.content || '').trim()).map(x => ({ chu: x.chapterUid === undefined ? '' : String(x.chapterUid), chapter: String(x.chapterName || (ch[String(x.chapterUid)] || {}).title || ''), text: String(x.content).trim(), quote: String(x.abstract || '').trim(), at: ms(x.createTime), range: span2(x.range) })) };
-    } catch (e) { return { fail: e }; }
-  }));
+  const out = await Promise.all(shelf.map(b => bookOf(key, b, now).catch(e => ({ fail: e }))));
   info.failed = out.filter(b => b.fail).length;
   if (out.length && out.every(b => b.fail)) throw out[0].fail;
   return out.filter(b => !b.fail);
+}
+async function bookOf(key, b, now) {
+    const id = String(b.bookId), mine = async () => { const L = []; let synckey = 0; for (let i = 0; i < 3; i++) { const r = await wr(key, '/review/list/mine', { bookid: id, count: 100, synckey }); L.push(...arr(r.reviews)); if (Number(r.hasMore) !== 1 || !r.synckey || r.synckey === synckey) break; synckey = r.synckey; } return L; };
+    // 划线和想法要一起拿到才用：缺了一边，就分不清哪条想法该先扣下
+      const [bm, rv, ri] = await Promise.all([wr(key, '/book/bookmarklist', { bookId: id }), mine(), wr(key, '/book/readinfo', { bookId: id }).catch(() => ({}))]);
+      const ch = Object.fromEntries(arr(bm.chapters).map(c => [String(c.chapterUid), c]));
+      const day = arr((ri.readDetail || {}).data).find(d => local('Asia/Shanghai', ms(d.readDate)).day === local('Asia/Shanghai', now).day);   // 微信读书按北京时间分天
+      return { id, title: String(b.title || ''), author: String(b.author || ''), at: ms(b.t), days: Number((ri.readDetail || {}).totalReadDay) || 0, total: Number(ri.readingTime) || 0, progress: ri.readingProgress === undefined ? null : Number(ri.readingProgress), today: Math.round((Number(day && day.readTime) || 0) / 60),
+        marks: arr(bm.updated).filter(x => x && x.markText).map(x => { const c = ch[String(x.chapterUid)] || {}; return { id: String(x.bookmarkId), chu: String(x.chapterUid), idx: Number(c.chapterIdx) || 0, chapter: String(c.title || ''), text: String(x.markText).trim(), at: ms(x.createTime), range: span2(x.range), color: String(x.colorStyle === undefined ? '' : x.colorStyle) }; }),
+        notes: rv.map(x => (x && x.review) || {}).filter(x => String(x.content || '').trim()).map(x => ({ idx: Number((ch[String(x.chapterUid)] || {}).chapterIdx || x.chapterIdx) || 0, chu: x.chapterUid === undefined ? '' : String(x.chapterUid), chapter: String(x.chapterName || (ch[String(x.chapterUid)] || {}).title || ''), text: String(x.content).trim(), quote: String(x.abstract || '').trim(), at: ms(x.createTime), range: span2(x.range) })) };
 }
 function span2(r) { const m = /^(\d+)-(\d+)$/.exec(String(r || '')); return m ? [Number(m[1]), Number(m[2])] : null; }
 function about(note, mark) {                           // 这条想法是不是写在这段划线上
