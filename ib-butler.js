@@ -139,7 +139,7 @@ function card(){
    +fold('cost','额度',fg('每月最多花多少','欧；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
    +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。只支持 OpenAI 官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
    +fold('health','健康小结','<p class="hint">由 iPhone 的快捷指令送来，只留最近一次，TA 醒来时能看到。</p><div class="bks-r">'+btn('bkr-hcopy','复制地址')+btn('bkr-hclear','删除')+'</div>')
-   +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔名字和时间。快捷指令加了截屏的话，每天最多随机截一张，在手机上转成文字再送来，图片不上传。TA 知道有这份记录，想看才会看到，每天最多翻一次；截到的字看过就删，其余三天后消失。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-snext','试截一张')+btn('bkr-sclear','清空')+'</div>')
+   +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔名字和时间。快捷指令加了截屏的话，每天最多随机截两张，在手机上转成文字再送来，图片不上传。TA 知道有这份记录，想看才会看到，每天最多翻一次；截到的字看过就删，其余三天后消失。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-snext','试截一张')+btn('bkr-sclear','清空')+'</div>')
    +fold('link','连接与通知',fg('管家地址','','<input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev">')+fg('管家密码','和 Cloudflare 里的 BUTLER_TOKEN 一样','<input type="password" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false">')+'<div class="bks-r">'+btn('bkr-show','显示密码')+btn('bkr-gen','生成并复制')+btn('bkr-push','开启手机通知')+'</div>')
    +fold('info','会存些什么','<p class="hint">开启后，TA 的 API Key、人设、记忆摘录、最近 20 条聊天、临近日程、工作区和你挑的照片会加密存到你自己的 Cloudflare。每次叫醒都会调用 TA 的 API。没找你时不会打扰你，只在聊天里留一行记录。关掉管家时云端资料一并删除，工作区在本机还留着。</p>')
    +'<div class="bks-r bks-save">'+btn('bkr-save','保存并同步',' primary')+'</div></div>';
@@ -186,7 +186,7 @@ function card(){
   el('bkr-hclear').addEventListener('click',run(async function(){need();await api('/health-clear',{});return '云端的健康小结已删除。要彻底停掉，把手机里的自动化也关掉。'}));
   el('bkr-scopy').addEventListener('click',run(function(){need();var n=el('bkr-app').value.trim();if(!n)throw new Error('先写上 App 的名字');return copy('/seen?k='+key+'&app='+encodeURIComponent(n),'「'+n+'」的地址已复制，放进它自己的自动化里。')}));
   el('bkr-slist').addEventListener('click',run(async function(){need();var L=(await api('/seen')).lines;return L.length?L.join('\n'):'昨天和今天都还没有记录。'}));
-  el('bkr-snext').addEventListener('click',run(async function(){need();await api('/shot-next',{});return '等一分钟，再打开那个 App，就会截一张。15 分钟内有效，不占今天的名额。'}));
+  el('bkr-snext').addEventListener('click',run(async function(){need();await api('/shot-next',{});return '等一分钟，再打开那个 App，就会截一张。15 分钟内有效，不占当天的名额。'}));
   el('bkr-sclear').addEventListener('click',run(async function(){need();await api('/seen-clear',{});return '手机记录已清空。要彻底停掉，把手机里的自动化也关掉。'}));
   el('bkr-show').addEventListener('click',function(){var t=el('bkr-token'),h=t.type==='password';t.type=h?'text':'password';this.textContent=h?'隐藏密码':'显示密码'});
   el('bkr-pages').addEventListener('click',openPages);

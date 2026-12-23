@@ -66,11 +66,12 @@ async function route(req, env, ctx) {
       if (!text) return new Response('没认出字', { status: 400, headers: CORS });
       if ((await shotKeys(env)).length >= 4) return new Response('已经够多了，这张没有留', { headers: CORS });
       await env.KV.put('shot:' + t + ':' + b64(crypto.getRandomValues(new Uint8Array(4))), await seal(env, { app, t, text }), { expirationTtl: 259200 });
-      if (await env.KV.get('shotnow')) await env.KV.delete('shotnow'); else await env.KV.put('shotday', local(tz, t).day);
+      if (await env.KV.get('shotnow')) await env.KV.delete('shotnow'); else { const d = await shotDay(env, local(tz, t).day); await env.KV.put('shotday', JSON.stringify({ day: d.day, apps: [...d.apps, app], last: t })); }
       return new Response('记下了', { headers: CORS });
     }
     await env.KV.put('seen:' + t + ':' + b64(crypto.getRandomValues(new Uint8Array(4))), '1', { metadata: { v: await seal(env, { app, t }) }, expirationTtl: 259200 });
-    const shot = await env.KV.get('shotnow') || (shotDue(plan, t) && await env.KV.get('shotday') !== local(tz, t).day);
+    const d = await shotDay(env, local(tz, t).day);      // 同一天的两张来自不同的 App，并且至少隔一小时
+    const shot = await env.KV.get('shotnow') || (shotDue(plan, t) > d.apps.length && !d.apps.includes(app) && t - d.last > 3600000);
     return new Response(shot ? '截一张' : '记下了', { headers: CORS });
   }
   if (p === '/health' && url.searchParams.has('k')) return new Response('地址是对的，但方法要选 POST，请求体选 JSON', { status: 405, headers: CORS });
@@ -295,12 +296,13 @@ async function shotKeys(env) { return (await env.KV.list({ prefix: 'shot:' })).k
 async function shotsAll(env) { return (await Promise.all((await shotKeys(env)).map(async k => { const v = await env.KV.get(k), x = v && await unseal(env, v).catch(() => null); return x && { ...x, k }; }))).filter(Boolean); }
 function shotLines(list, tz) { return list.map(x => { const l = local(tz, x.t); return x.app + ' ' + l.day.slice(5).replace('-', '/') + ' ' + String(Math.floor(l.min / 60)).padStart(2, '0') + ':' + String(l.min % 60).padStart(2, '0') + ' 屏幕上的字：「' + x.text + '」'; }); }
 async function phoneLines(env, tz, now) { return [...seenLines(await seenAll(env), tz, now), ...shotLines(await shotsAll(env), tz)]; }
-/* 截屏：十天里约七天有，每天最多一张；当天从 10 点到 22 点之间随机一刻起，第一次打开 App 时截 */
+/* 截屏：白天、晚上各一次机会，各有七成会抽中，抽中就在那一段里随机一刻起生效。返回到现在为止该有几张 */
 export function shotDue(plan, now) {
-  if (!plan || !plan.on || !plan.seed) return false;
-  const l = local(plan.tz, now), h = plan.seed + '|' + l.day + '|shot';
-  return pick(h + 'on') % 10 < 7 && l.min >= 600 + pick(h) % 720;
+  if (!plan || !plan.on || !plan.seed) return 0;
+  const l = local(plan.tz, now);
+  return [[600, 360], [960, 420]].filter(([from, len], i) => { const h = plan.seed + '|' + l.day + '|shot' + i; return pick(h + 'on') % 10 < 7 && l.min >= from + pick(h) % len; }).length;
 }
+async function shotDay(env, day) { const d = await env.KV.get('shotday', 'json'); return d && d.day === day ? d : { day, apps: [], last: 0 }; }
 export function seenLines(list, tz, now) {
   const today = local(tz, now).day, y = new Date(today + 'T12:00:00Z'); y.setUTCDate(y.getUTCDate() - 1);
   const yest = y.toISOString().slice(0, 10), by = {}, last = {}, hm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
