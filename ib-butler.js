@@ -63,7 +63,7 @@ async function traces(){
     var id='msg_'+r.at+'_wk',cfg=cfgOf(r.fid||S.fid);if(!cfg)continue;/* 编号要以 msg_时间 开头：IB 按编号排先后 */
     var old=S.wk.find(function(x){return x[0]===k});if(old){await dbDelete('chatMessages',old[1]);S.wk=S.wk.filter(function(x){return x!==old})}
     if(r.result==='sent')continue;S.wk=S.wk.concat([[k,id]]).slice(-20);
-    var line=hm(r.at)+' · '+outcome(r,cfgName(cfg)),am={id:id,role:'user',content:'[管家记录] '+line,friendId:cfg.id,timestamp:r.at,mark:{app:'butler',kind:'butler',label:line.slice(0,140)}};
+    var line=hm(r.at)+' · '+outcome(r,cfgName(cfg)),am={id:id,role:'user',content:'[管家记录] '+line,friendId:cfg.id,timestamp:r.at,mark:{app:'butler',kind:'butler',label:line.slice(0,140),data:{key:k,at:r.at,result:r.result,note:r.note||'',tok:r.tok||0,model:r.model||''}}};/* data：给以后的工作区读 */
     await dbPut('chatMessages',am);show(cfg,am)}
   if(top!==S.logAt){S.logAt=top;save()}}
 function hm(t){var d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
