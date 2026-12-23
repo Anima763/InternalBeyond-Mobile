@@ -35,7 +35,7 @@ test('到点判断：夏令时、跨零点、只叫一次、不补叫', () => {
   assert.equal(dueSlot({ ...p, on: false }, {}, at('2026-12-23T09:03:00Z')), null);
 });
 test('回复解析', () => {
-  const none = { parts: [], note: '', writes: [], next: 0, look: false };
+  const none = { parts: [], note: '', writes: [], next: 0, look: false, album: false };
   assert.equal(parseReply('<look/>').look, true); assert.equal(parseReply('<page title="a">写 <look/> 这个词</page>').look, false);
   assert.deepEqual(parseReply('<think>要不要 <rest/>？还是说吧</think><say>早</say>').parts, ['早']);
   assert.deepEqual(parseReply('<rest/>'), none); assert.deepEqual(parseReply('<pass/>'), none);
@@ -91,6 +91,25 @@ test('手机记录：TA 选择看才给；加密；同一把钥匙；能清空',
   await call(env, '/seen-clear', {}); assert.deepEqual((await call(env, '/seen')).lines, []);
   const now = at('2026-12-23T12:00:00Z'), x = (app, s) => ({ app, t: at(s) });
   assert.deepEqual(seenLines([x('A', '2026-12-23T01:47:00Z'), x('A', '2026-12-23T01:47:30Z'), x('A', '2026-12-22T21:00:00Z'), x('B', '2026-12-20T10:00:00Z')], 'Europe/Paris', now), ['A：昨天打开 1 次（22:00）；今天打开 1 次（02:47）']);
+});
+test('照片：TA 选择看才给；看过就删；加密；接口不收图就先不提', async () => {
+  for (const [fmt, find] of [['openai', /"image_url":\{"url":"data:image\/jpeg;base64,QUJD"/], ['anthropic', /"media_type":"image\/jpeg","data":"QUJD"/], ['gemini', /"inlineData":\{"mimeType":"image\/jpeg","data":"QUJD"/]]) {
+    const env = mkEnv(), bodies = [], data = 'data:image/jpeg;base64,QUJD'; await call(env, '/sync', sync(fmt));
+    const say = t => fmt === 'openai' ? reply(t) : Response.json(fmt === 'anthropic' ? { content: [{ type: 'text', text: t }] } : { candidates: [{ content: { parts: [{ text: t }] } }] });
+    let answer = () => say('<rest/>'); mockApi((u, o) => { bodies.push(o.body); return answer(o.body); });
+    await call(env, '/wake', {}); assert.ok(!bodies[0].includes('<photos/>'));
+    assert.equal((await call(env, '/photos', { data: 'data:text/html;base64,QUJD' })).status, 400); assert.equal((await call(env, '/photos', { data }, 'x')).status, 401);
+    for (let i = 0; i < 4; i++) assert.equal((await call(env, '/photos', { data })).status, 200);
+    assert.equal((await call(env, '/photos', { data })).status, 409); assert.ok(![...env.m.values()].some(x => String(x).includes('QUJD')));
+    await call(env, '/wake', {}); assert.match(bodies[1], /<photos\/>/); assert.ok(!bodies[1].includes('QUJD')); assert.equal((await call(env, '/photos')).list.length, 4);   // 没说看就留着
+    answer = b => find.test(b) ? new Response('no images', { status: 400 }) : say('<photos/>');
+    assert.equal((await call(env, '/wake', {})).result, 'error'); let p = await call(env, '/photos'); assert.equal(p.list.length, 4); assert.match(p.hold, /400/);
+    bodies.length = 0; await call(env, '/wake', {}); assert.ok(!bodies[0].includes('想看就只输出 <photos/>'));
+    await call(env, '/photos-clear', {}); await call(env, '/photos', { data });
+    answer = b => find.test(b) ? say('<say>看到了</say>') : say('<photos/>');
+    const r = await call(env, '/wake', {}); assert.equal(r.result, 'sent'); assert.equal(r.photos, 1); assert.equal((await call(env, '/photos')).list.length, 0);
+    await call(env, '/photos', { data }); await call(env, '/erase', {}); assert.ok(![...env.m.keys()].some(k => k.startsWith('photo')));
+  }
 });
 test('健康小结：单独的钥匙、重叠只算一次、看不懂就说、加密存放、醒来看得到', async () => {
   const b = { sleep: '睡眠\n核心\n深度\n清醒\n睡眠', sleep_start: '2026年12月22日 02:00\n2026年12月23日 01:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 02:00', sleep_end: '2026年12月22日 09:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 05:20\n2026年12月23日 06:40', steps: '1,200 步\n7000', exercise: '12 分钟', heart: ['58', '62'] };
