@@ -17,6 +17,10 @@ async function api(path,body){
 function cfgOf(id){return _cfgs.concat(_archived||[]).find(function(c){return c.id===id})}
 
 /* ── 同步资料 ── */
+/* 临近的日子：用 IB 自己的日历（读取权限、节日开关照旧）；醒来时不能留便笺，去掉那段说明和标记 */
+async function calText(cfg){try{
+  var t=String(await buildCalBlock(cfg)||'').split(_MCAL_NOTE_INSTR).join('').replace(/〔[^〕]*〕/g,'').trim();
+  return t?t+'\n（以上「今天」「还有几天」从 '+ymd(new Date())+' 算起）':''}catch(e){return ''}}
 async function snapshot(cfg){
   var prov=PROVIDERS[cfg.provider]||PROVIDERS.custom,url=(cfg.endpoint||prov.endpoint||'').trim(),fmt=_cfgFmtM(cfg);
   if(fmt==='openai'&&_zpM(cfg,url))url=_oaiUrlM(url);
@@ -26,7 +30,7 @@ async function snapshot(cfg){
   var keep=window._ibMemSelM,c;/* 拼资料会改这个全局，用完还回去，不影响正在进行的聊天 */
   try{c=await _hbCtxFor(cfg,recent.slice(-6).map(function(m){return m.text}).join('\n').slice(-800),{noInstr:true})}finally{window._ibMemSelM=keep}
   return {fid:cfg.id,name:cfgName(cfg),user:(about&&about.name)||'',tz:Intl.DateTimeFormat().resolvedOptions().timeZone,at:Date.now(),
-    lastTs:all.length?all[all.length-1].timestamp:0,sys:c.sys||'',tail:c.tail||'',recent:recent,
+    lastTs:all.length?all[all.length-1].timestamp:0,sys:c.sys||'',tail:[c.tail,await calText(cfg)].filter(Boolean).join('\n\n'),recent:recent,
     api:{fmt:fmt,url:url,model:(cfg.model||prov.model||'').trim(),key:cfg.apiKey||''}}}
 async function sync(){
   var cfg=cfgOf(S.fid);if(!cfg)throw new Error('先选一位 TA');
@@ -34,12 +38,13 @@ async function sync(){
   var snap=await snapshot(cfg);
   var ret=await api('/sync',{plan:{on:true,times:S.times,tz:snap.tz,since:S.since,budget:S.budget,monthly:S.monthly,price:S.price,web:!!S.web},snapshot:snap});
   if(ret.pages===0){var mine=(await book()).by[cfg.id]||[];if(mine.length)await api('/pages',{fid:cfg.id,list:mine})}/* 停用过或换了新管家：把本机留着的工作区放回去 */
-  var lm=await dbLastByFriend(cfg.id);S.mark=mark(cfg,(lm&&lm.timestamp)||0);S.syncAt=Date.now();save();return ret}
-function mark(cfg,ts){return [cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length].join('|')}
+  var lm=await dbLastByFriend(cfg.id);S.mark=mark(cfg,(lm&&lm.timestamp)||0,await calText(cfg));S.syncAt=Date.now();save();return ret}
+function mark(cfg,ts,cal){var h=0;for(var i=0;i<cal.length;i++)h=(h*31+cal.charCodeAt(i))|0;/* 日历改了、换了一天，也要重新同步 */
+  return [cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length,h].join('|')}
 async function autoSync(gap){
   if(!S.on||busy||_sending||Date.now()-S.syncAt<gap)return;
   busy=true;try{var cfg=cfgOf(S.fid);if(cfg){var lm=await dbLastByFriend(cfg.id);
-    if(mark(cfg,(lm&&lm.timestamp)||0)!==S.mark||Date.now()-S.syncAt>21600000)await sync()}}catch(e){S.syncAt=Date.now()-gap+60000}finally{busy=false}}
+    if(mark(cfg,(lm&&lm.timestamp)||0,await calText(cfg))!==S.mark||Date.now()-S.syncAt>21600000)await sync()}}catch(e){S.syncAt=Date.now()-gap+60000}finally{busy=false}}
 
 /* ── 收消息 ── */
 var pulling=null;
@@ -123,7 +128,7 @@ function card(){
   var sec=el('sec-api-presence');if(!sec||el('bt-card'))return;
   var w=document.createElement('div');w.id='bt-card';
   w.innerHTML='<div class="sec-label">管家 — 关掉 IB 也能叫醒 TA</div><div class="card">'
-   +'<div class="tog"><div class="tog-m"><div class="tog-t">启用管家</div><div class="tog-s">每天到点，由你自己部署的云端管家去叫醒 TA，这段时间归 TA 自己：可以在工作区写东西，可以找你，也可以什么都不做。没找你时不会打扰你，只在聊天里留一行记录。每次叫醒都会调用一次 TA 的 API。开启后，TA 的 API Key、人设、记忆摘录和最近 20 条聊天、工作区会加密存到你自己的 Cloudflare。关掉时云端资料一并删除，工作区在本机还留着。</div></div><div class="sw2" id="bkr-on"></div></div>'
+   +'<div class="tog"><div class="tog-m"><div class="tog-t">启用管家</div><div class="tog-s">每天到点，由你自己部署的云端管家去叫醒 TA，这段时间归 TA 自己：可以在工作区写东西，可以找你，也可以什么都不做。没找你时不会打扰你，只在聊天里留一行记录。每次叫醒都会调用一次 TA 的 API。开启后，TA 的 API Key、人设、记忆摘录和最近 20 条聊天、临近日程、工作区会加密存到你自己的 Cloudflare。关掉时云端资料一并删除，工作区在本机还留着。</div></div><div class="sw2" id="bkr-on"></div></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>管家地址</label><input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>管家密码 <span class="lb-note">（和 Cloudflare 里的 BUTLER_TOKEN 一样）</span></label><input type="text" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false"><div style="margin-top:8px"><button type="button" class="btn" id="bkr-gen">生成并复制</button></div></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>叫醒谁</label><div class="sel"><select id="bkr-fid"></select></div></div>'
