@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 13;
+const VERSION = 14;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -100,15 +100,15 @@ async function route(req, env, ctx) {
   if (m === 'POST /shot-next') { await env.KV.put('shotnow', '1', { expirationTtl: 900 }); return json({ ok: true }); }   // 试快捷指令用：下一次打开就截，不占当天那一张
   if (m === 'POST /seen-clear') { await seenClear(env); return json({ ok: true }); }
   if (m === 'GET /photos') return json({ list: await photosAll(env), max: PHOTO_MAX, hold: await env.KV.get('photohold') || '' });
-  if (m === 'POST /photos') {                          // 用户挑好、缩小过的照片；没被看过的放七天
-    const d = (await req.json()).data;
-    if (typeof d !== 'string' || d.length > 1500000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(d)) return json({ error: '照片格式不对或太大' }, 400);
-    if ((await photoKeys(env)).length >= PHOTO_MAX) return json({ error: '已经有 ' + PHOTO_MAX + ' 张在等 TA 看了' }, 409);
-    const t = Date.now(); await env.KV.delete('photohold');
-    await env.KV.put('photo:' + t + ':' + b64(crypto.getRandomValues(new Uint8Array(4))), await seal(env, d), { expirationTtl: 604800 });
-    return json({ ok: true });
+  if (m === 'POST /photos') {                          // 用户挑好、缩小过的照片；没被看过的放七天。可以一次给几张
+    const d0 = (await req.json()).data, L = Array.isArray(d0) ? d0 : [d0];
+    if (!L.length || !L.every(d => typeof d === 'string' && d.length <= 1500000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(d))) return json({ error: '照片格式不对或太大' }, 400);
+    const had = await photoKeys(env); if (had.length + L.length > PHOTO_MAX) return json({ error: '最多放 ' + PHOTO_MAX + ' 张，已经有 ' + had.length + ' 张在等 TA 看了' }, 409);
+    const t = Date.now(), ids = L.map((d, n) => 'photo:' + (t + n) + ':' + b64(crypto.getRandomValues(new Uint8Array(4)))); await env.KV.delete('photohold');
+    await Promise.all(ids.map(async (k, n) => env.KV.put(k, await seal(env, L[n]), { expirationTtl: 604800 })));
+    await env.KV.put('photoidx', JSON.stringify([...had, ...ids])); return json({ ok: true, ids });
   }
-  if (m === 'POST /photos-clear') { await photosClear(env); return json({ ok: true }); }
+  if (m === 'POST /photos-clear') { await photosClear(env, arr((await req.json().catch(() => ({}))).ids).filter(k => /^photo:/.test(String(k))).slice(0, 20)); await env.KV.put('photoidx', '[]'); return json({ ok: true }); }
   if (m === 'GET /weread') {                           // 给设置页看：连上没有、最近划过哪些颜色
     const c = await wrConf(env); if (!c) return json({ on: false });
     const plan = await env.KV.get('plan', 'json');
@@ -179,9 +179,10 @@ async function route(req, env, ctx) {
   }
   if (m === 'GET /log') return json({ log: await readLog(env), usage: await usageNow(env, await env.KV.get('plan', 'json')) });
   if (m === 'POST /erase') {   // 停用：删掉全部资料，只留推送用的密钥对和用量数字（重新启用不会让额度从头算）
-    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin', 'health', 'shotday', 'shotnow', 'lookday', 'weread', 'bookday']) await env.KV.delete(k);
+    await photosClear(env);                            // 要在删掉照片清单之前
+    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin', 'health', 'shotday', 'shotnow', 'lookday', 'weread', 'bookday', 'photoidx']) await env.KV.delete(k);
     for (const k of await msgKeys(env)) await env.KV.delete(k);
-    await seenClear(env); await photosClear(env);
+    await seenClear(env);
     for (const prefix of ['pages:', 'views:', 'lost:']) for (const k of (await env.KV.list({ prefix })).keys) await env.KV.delete(k.name);
     return json({ ok: true });
   }
@@ -297,7 +298,7 @@ async function wake(env, kind, slot, key) {
         }
         if (wantLook) { await env.KV.put('lookday', today); for (const x of shots) await env.KV.delete(x.k); }   // 一天最多翻一次，截下来的字看过就删，免得反复说同一件事
         if (wantBook) { await env.KV.put('bookday', today); await env.KV.put('weread', await seal(env, { ...rd.conf, seenAt: t0 })); }   // 看过的划线下次不再给
-        if (photos.length) { rec.photos = photos.length; for (const x of photos) await env.KV.delete(x.k); }   // 看过就从云端删掉
+        if (photos.length) { rec.photos = photos.length; for (const x of photos) await env.KV.delete(x.k); const seen = photos.map(x => x.k); await env.KV.put('photoidx', JSON.stringify((await photoKeys(env)).filter(k => !seen.includes(k)))); }   // 看过就从云端删掉
       }
       const { parts, note, writes, next } = r;
       if (writes.length || next) {
@@ -408,9 +409,10 @@ export function applyViews(rd, views, now) {
   for (const x of rd.show) { x.v.shown = x.v.user.length; rd.changed = true; }
   return said;
 }
-async function photoKeys(env) { return (await env.KV.list({ prefix: 'photo:' })).keys.map(k => k.name); }
+// KV 的 list 会晚一分钟左右才看到新放的东西，所以另记一份清单 photoidx；没有清单（旧版留下的）才用 list
+async function photoKeys(env) { const L = await env.KV.get('photoidx', 'json'); return L ? L.filter(k => Number(k.split(':')[1]) > Date.now() - 6048e5) : (await env.KV.list({ prefix: 'photo:' })).keys.map(k => k.name); }
 async function photosAll(env) { return (await Promise.all((await photoKeys(env)).map(async k => { const v = await env.KV.get(k), data = v && await unseal(env, v).catch(() => null); return data && { k, data }; }))).filter(Boolean); }
-async function photosClear(env) { for (const k of await photoKeys(env)) await env.KV.delete(k); await env.KV.delete('photohold'); }
+async function photosClear(env, more = []) { for (const k of new Set([...await photoKeys(env), ...(await env.KV.list({ prefix: 'photo:' })).keys.map(k => k.name), ...more])) await env.KV.delete(k); await env.KV.delete('photohold'); }
 async function seenKeys(env) { const out = []; let cursor; do { const r = await env.KV.list({ prefix: 'seen:', cursor }); out.push(...r.keys); cursor = r.list_complete === false ? r.cursor : null; } while (cursor && out.length < 5000); return out; }
 async function seenAll(env) { return (await Promise.all((await seenKeys(env)).map(k => unseal(env, k.metadata.v).catch(() => null)))).filter(Boolean); }
 async function seenClear(env) { for (const k of await seenKeys(env)) await env.KV.delete(k.name); for (const k of await shotKeys(env)) await env.KV.delete(k); }

@@ -167,7 +167,10 @@ test('照片：TA 选择看才给；看过就删；加密；接口不收图就�
     answer = b => find.test(b) ? new Response('no images', { status: 400 }) : say('<photos/>');
     assert.equal((await call(env, '/wake', {})).result, 'error'); let p = await call(env, '/photos'); assert.equal(p.list.length, 4); assert.match(p.hold, /400/);
     bodies.length = 0; await call(env, '/wake', {}); assert.ok(!bodies[0].includes('想看就只输出 <photos/>'));
-    await call(env, '/photos-clear', {}); await call(env, '/photos', { data });
+    await call(env, '/photos-clear', {}); const ls = env.KV.list; env.KV.list = async () => ({ keys: [] });   // 刚放的照片 list 里还看不到
+    const two = await call(env, '/photos', { data: [data, data] }); assert.equal(two.ids.length, 2); assert.equal((await call(env, '/photos')).list.length, 2);
+    assert.equal((await call(env, '/photos', { data: [data, data, data] })).status, 409); await call(env, '/photos-clear', {}); env.KV.list = ls; assert.ok(![...env.m.keys()].some(k => k.startsWith('photo:')));
+    await call(env, '/photos', { data });
     answer = b => find.test(b) ? say('<say>看到了</say>') : say('<photos/>');
     const r = await call(env, '/wake', {}); assert.equal(r.result, 'sent'); assert.equal(r.photos, 1); assert.equal((await call(env, '/photos')).list.length, 0);
     await call(env, '/photos', { data }); await call(env, '/erase', {}); assert.ok(![...env.m.keys()].some(k => k.startsWith('photo')));
