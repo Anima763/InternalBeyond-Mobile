@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import worker, { dueSlot, parseReply, applyWrites, webOk, readHealth, whenOf, encryptPush } from './worker.js';
+import worker, { dueSlot, parseReply, applyWrites, webOk, readHealth, whenOf, seenLines, encryptPush } from './worker.js';
 
 const TOKEN = 'test-token-0123456789';
 function mkEnv() {
-  const m = new Map();
+  const m = new Map(), meta = new Map();
   return { BUTLER_TOKEN: TOKEN, m, KV: {
     async get(k, t) { const v = m.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; },
-    async put(k, v) { m.set(k, v); }, async delete(k) { m.delete(k); },
-    async list({ prefix }) { return { keys: [...m.keys()].filter(k => k.startsWith(prefix)).map(name => ({ name })) }; } } };
+    async put(k, v, o) { m.set(k, v); if (o && o.metadata) meta.set(k, o.metadata); }, async delete(k) { m.delete(k); },
+    async list({ prefix }) { return { keys: [...m.keys()].filter(k => k.startsWith(prefix)).map(name => ({ name, metadata: meta.get(name) })) }; } } };
 }
 const call = async (env, path, body, token = TOKEN) => {
   const r = await worker.fetch(new Request('https://b.example' + path, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token }, body: body === undefined ? undefined : JSON.stringify(body) }), env);
@@ -35,7 +35,8 @@ test('到点判断：夏令时、跨零点、只叫一次、不补叫', () => {
   assert.equal(dueSlot({ ...p, on: false }, {}, at('2026-12-23T09:03:00Z')), null);
 });
 test('回复解析', () => {
-  const none = { parts: [], note: '', writes: [], next: 0 };
+  const none = { parts: [], note: '', writes: [], next: 0, look: false };
+  assert.equal(parseReply('<look/>').look, true); assert.equal(parseReply('<page title="a">写 <look/> 这个词</page>').look, false);
   assert.deepEqual(parseReply('<think>要不要 <rest/>？还是说吧</think><say>早</say>').parts, ['早']);
   assert.deepEqual(parseReply('<rest/>'), none); assert.deepEqual(parseReply('<pass/>'), none);
   assert.equal(parseReply('<note>让你\n多睡会儿</note>').note, '让你 多睡会儿');
@@ -66,6 +67,30 @@ test('工作区：加密存放、下次醒来看得到、和发消息可以同�
   env.BUTLER_TOKEN = 'another-token-0123456789';
   assert.equal((await call(env, '/sync', sync(), env.BUTLER_TOKEN)).pages, 0);
   await call(env, '/pages', { fid: 'f1', list }, env.BUTLER_TOKEN); assert.equal((await call(env, '/pages?fid=f1', undefined, env.BUTLER_TOKEN)).list.length, 2);
+});
+test('时间段：每天随机一次、落在段内、跨零点、每天不同', () => {
+  const p = { on: true, times: ['21:00-00:30'], tz: 'Europe/Paris', since: 0, seed: 'x' }, seen = new Set();
+  for (let d = 0; d < 20; d++) {
+    const st = {}, base = at('2026-12-01T12:00:00Z') + d * 86400000, hits = [];
+    for (let i = 0; i < 288; i++) { const now = base + i * 300000, s = dueSlot(p, st, now); if (s) { hits.push(now); st[s.key] = { n: 1, done: true }; } }
+    assert.equal(hits.length, 1); const min = (hits[0] - at('2026-12-01T20:00:00Z') - d * 86400000) / 60000;
+    assert.ok(min >= 0 && min < 215, String(min)); seen.add(min);
+  }
+  assert.ok(seen.size > 8);
+});
+test('手机记录：TA 选择看才给；加密；同一把钥匙；能清空', async () => {
+  const env = mkEnv(), bodies = []; await call(env, '/sync', sync()); const { key } = await call(env, '/seen');
+  const hit = (k, app) => worker.fetch(new Request('https://b.example/seen?k=' + k + '&app=' + app), env);
+  mockApi((u, o) => { bodies.push(o.body); return reply('<rest/>'); }); await call(env, '/wake', {}); assert.ok(!bodies[0].includes('<look/>'));   // 没有记录就不提
+  assert.equal((await hit('bad', 'AppA')).status, 401); assert.equal(await (await hit(key, 'AppA')).text(), '记下了');
+  assert.ok(![...env.m].some(x => String(x).includes('AppA')));
+  await call(env, '/wake', {}); assert.match(bodies[1], /<look\/>/); assert.ok(!bodies[1].includes('AppA')); assert.equal(bodies.length, 2);   // 没说要看就不知道
+  mockApi((u, o) => { bodies.push(o.body); return reply(o.body.includes('AppA') ? '<say>又去了</say>' : '<look/>'); });
+  assert.equal((await call(env, '/wake', {})).result, 'sent'); assert.equal(bodies.length, 4); assert.match(bodies[3], /AppA：今天打开 1 次/); assert.ok(!bodies[3].includes('只输出 <look/>'));
+  assert.equal((await call(env, '/log')).log[0].looked, true);
+  await call(env, '/seen-clear', {}); assert.deepEqual((await call(env, '/seen')).lines, []);
+  const now = at('2026-12-23T12:00:00Z'), x = (app, s) => ({ app, t: at(s) });
+  assert.deepEqual(seenLines([x('A', '2026-12-23T01:47:00Z'), x('A', '2026-12-23T01:47:30Z'), x('A', '2026-12-22T21:00:00Z'), x('B', '2026-12-20T10:00:00Z')], 'Europe/Paris', now), ['A：昨天打开 1 次（22:00）；今天打开 1 次（02:47）']);
 });
 test('健康小结：单独的钥匙、重叠只算一次、看不懂就说、加密存放、醒来看得到', async () => {
   const b = { sleep: '睡眠\n核心\n深度\n清醒\n睡眠', sleep_start: '2026年12月22日 02:00\n2026年12月23日 01:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 02:00', sleep_end: '2026年12月22日 09:00\n2026年12月23日 03:00\n2026年12月23日 05:00\n2026年12月23日 05:20\n2026年12月23日 06:40', steps: '1,200 步\n7000', exercise: '12 分钟', heart: ['58', '62'] };

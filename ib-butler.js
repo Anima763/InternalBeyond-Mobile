@@ -105,7 +105,7 @@ async function openPages(){
   await book();paint();if(S.on)pullPages().catch(function(){})}
 function hm(t){var d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
 function outcome(r,name){
-  var did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=(r.web?'，上网查了'+(r.web.map(function(q){return '「'+q+'」'}).join('')||'点东西'):'')+(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
+  var look=r.looked?'，翻了翻你的手机记录':'',did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=look+(r.web?'，上网查了'+(r.web.map(function(q){return '「'+q+'」'}).join('')||'点东西'):'')+(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
   return r.result==='sent'?name+' 醒来，给你发了消息'+did+(r.detail?'（'+r.detail+'）':''):r.result==='pass'?name+' 醒来'+(did||'，休息了一会儿')+(r.detail?'（'+r.detail+'）':''):r.result==='budget'?'额度不够了，没有叫醒 '+name:'技术故障，没能叫醒 '+name+(r.detail?'：'+String(r.detail).slice(0,60):'')}
 function show(cfg,am){try{
   if(!_activeCfg||_activeCfg.id!==cfg.id||_activeThread||_msgs.some(function(x){return x.id===am.id}))return;
@@ -132,13 +132,13 @@ function card(){
    +'<div class="f-group" style="margin:12px 0 0"><label>管家地址</label><input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>管家密码 <span class="lb-note">（和 Cloudflare 里的 BUTLER_TOKEN 一样）</span></label><input type="text" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false"><div style="margin-top:8px"><button type="button" class="btn" id="bkr-gen">生成并复制</button></div></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>叫醒谁</label><div class="sel"><select id="bkr-fid"></select></div></div>'
-   +'<div class="f-group" style="margin:12px 0 0"><label>每天几点叫醒 <span class="lb-note">（24 小时制，用空格隔开，最多 12 个）</span></label><input type="text" id="bkr-times" placeholder="10:00 21:30"></div>'
+   +'<div class="f-group" style="margin:12px 0 0"><label>每天几点叫醒 <span class="lb-note">（写时间段 10:00-13:00，就在里面随机挑一刻；用空格隔开）</span></label><input type="text" id="bkr-times" placeholder="10:00-13:00 21:00-00:30"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>每天最多用多少 token <span class="lb-note">（定时和手动一起算，不够就不叫醒）</span></label><input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>每月最多花多少 <span class="lb-note">（欧；只管自主活动，到了就停，下月再继续）</span></label><input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10"></div>'
    +'<div class="f-group" style="margin:12px 0 0"><label>模型单价 <span class="lb-note">（每 100 万 token：输入 输出，用来估算花费）</span></label><input type="text" id="bkr-price" placeholder="5 30"></div>'
    +'<div class="tog" style="margin:14px 0 0"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">醒来时可以自己上网查东西，每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。用的是 OpenAI 官方接口自带的搜索，别家接口用不了。本月花得偏快时会先停上网。</div></div><div class="sw2" id="bkr-web"></div></div>'
    +'<p class="hint">会在设定时间后的几分钟内叫醒。改完上面的内容，点一次「保存并同步」。</p>'
-   +'<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="bkr-save">保存并同步</button><button type="button" class="btn" id="bkr-push">开启手机通知</button><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button><button type="button" class="btn" id="bkr-log">唤醒记录</button><button type="button" class="btn" id="bkr-pages">工作区</button><button type="button" class="btn" id="bkr-health">健康小结</button></div>'
+   +'<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="bkr-save">保存并同步</button><button type="button" class="btn" id="bkr-push">开启手机通知</button><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button><button type="button" class="btn" id="bkr-log">唤醒记录</button><button type="button" class="btn" id="bkr-pages">工作区</button><button type="button" class="btn" id="bkr-health">健康小结</button><button type="button" class="btn" id="bkr-seen">手机记录</button></div>'
    +'<p class="hint" id="bkr-st" style="margin-bottom:0;white-space:pre-line"></p></div>';
   sec.insertBefore(w,sec.firstChild);
   el('bkr-on').addEventListener('click',run(async function(){
@@ -160,6 +160,13 @@ function card(){
   el('bkr-log').addEventListener('click',run(async function(){need();var g=await api('/log'),L=g.log;if(!L.length)return '还没有唤醒过。';
     return (g.usage?'今天已用 '+g.usage.used+' / '+g.usage.budget+' token'+(g.usage.month?' · 本月自主活动约 '+g.usage.cost.toFixed(2)+' / '+g.usage.monthly+' 欧':'')+'\n':'')+L.slice(0,15).map(function(r){var d=new Date(r.at);return (d.getMonth()+1)+'/'+d.getDate()+' '+hm(r.at)+(r.kind==='manual'?'（手动）':'')+' · '+outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'}))+(r.tok?' · '+(r.approx?'约 ':'')+r.tok+' token'+(r.cost?' · '+r.cost.toFixed(3)+' 欧':''):'')+' · '+r.model}).join('\n')}));
   el('bkr-pages').addEventListener('click',openPages);
+  el('bkr-seen').addEventListener('click',run(async function(){need();var h=await api('/seen'),old=el('bkr-hbox');if(old)old.remove();
+    var w=document.createElement('div');w.id='bkr-hbox';w.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px';w.innerHTML='<div class="f-group" style="flex:1 1 100%;margin:0"><input type="text" autocapitalize="off" autocomplete="off" placeholder="App 名字"></div><button type="button" class="btn">复制这个 App 的地址</button><button type="button" class="btn">看看记了什么</button><button type="button" class="btn">清空记录</button>';el('bkr-st').after(w);
+    var b=w.querySelectorAll('button'),inp=w.querySelector('input');
+    b[0].addEventListener('click',function(){var n=inp.value.trim();if(!n){say('先在框里写上 App 的名字。');return}var u=S.url+'/seen?k='+h.key+'&app='+encodeURIComponent(n);navigator.clipboard.writeText(u).then(function(){say('「'+n+'」的地址已复制，放进它自己的自动化里。这个地址不要发给别人。')},function(){say('没能自动复制，请长按复制：\n'+u)})});
+    b[1].addEventListener('click',run(async function(){var L=(await api('/seen')).lines;return L.length?L.join('\n'):'昨天和今天都还没有记录。'}));
+    b[2].addEventListener('click',run(async function(){await api('/seen-clear',{});return '手机记录已清空。要彻底停掉，把手机里的自动化也关掉。'}));
+    return '手机打开某个 App 时记一笔，只记名字和时间，三天后自动消失。TA 醒来时知道有这份记录，想看才会看到。'}));
   el('bkr-health').addEventListener('click',run(async function(){need();var h=await api('/health'),old=el('bkr-hbox');if(old)old.remove();
     var w=document.createElement('div');w.id='bkr-hbox';w.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px';w.innerHTML='<button type="button" class="btn">复制健康地址</button><button type="button" class="btn">删除健康小结</button>';el('bkr-st').after(w);
     w.children[0].addEventListener('click',function(){var u=S.url+'/health?k='+h.key;navigator.clipboard.writeText(u).then(function(){say('地址已复制，粘贴到快捷指令里。它相当于一把只能送健康小结的钥匙，不要发给别人。')},function(){say('没能自动复制，请长按复制：\n'+u)})});
@@ -174,7 +181,7 @@ async function enable(){
   if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
   if(!/^https:\/\//i.test(url)&&!/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/i.test(url))throw new Error('管家地址要以 https:// 开头');
   if(token.length<16)throw new Error('管家密码至少 16 位，可以点「生成并复制」');
-  var times=[];el('bkr-times').value.replace(/：/g,':').split(/[\s,，、;；]+/).filter(Boolean).forEach(function(t){var m=/^(\d{1,2}):(\d{2})$/.exec(t);if(!m||+m[1]>23||+m[2]>59)throw new Error('时间「'+t+'」看不懂，请写成 09:30 这样');t=pad2(+m[1])+':'+m[2];if(times.indexOf(t)<0)times.push(t)});
+  var times=[];el('bkr-times').value.replace(/：/g,':').replace(/\s*[-–—~～至到]+\s*/g,'-').split(/[\s,，、;；]+/).filter(Boolean).forEach(function(t){var m=/^(\d{1,2}):(\d{2})(?:-(\d{1,2}):(\d{2}))?$/.exec(t);if(!m||+m[1]>23||+m[2]>59||+(m[3]||0)>23||+(m[4]||0)>59)throw new Error('时间「'+t+'」看不懂，请写成 09:30 或 10:00-13:00 这样');t=pad2(+m[1])+':'+m[2]+(m[3]?'-'+pad2(+m[3])+':'+m[4]:'');if(times.indexOf(t)<0)times.push(t)});
   times.sort();if(!times.length||times.length>12)throw new Error('请填 1 到 12 个时间');
   var budget=parseInt(el('bkr-budget').value.replace(/[,，\s]/g,''),10)||40000;if(budget<5000||budget>1000000)throw new Error('每日额度请填 5000 到 1000000 之间的数字');
   var monthly=parseFloat(el('bkr-monthly').value.replace(',','.'))||10;if(monthly<1||monthly>1000)throw new Error('每月上限请填 1 到 1000 之间的数字');
