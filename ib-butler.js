@@ -138,7 +138,7 @@ function card(){
    +'<div class="f-group" style="margin:12px 0 0"><label>模型单价 <span class="lb-note">（每 100 万 token：输入 输出，用来估算花费）</span></label><input type="text" id="bkr-price" placeholder="5 30"></div>'
    +'<div class="tog" style="margin:14px 0 0"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">醒来时可以自己上网查东西，每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。用的是 OpenAI 官方接口自带的搜索，别家接口用不了。本月花得偏快时会先停上网。</div></div><div class="sw2" id="bkr-web"></div></div>'
    +'<p class="hint">会在设定时间后的几分钟内叫醒。改完上面的内容，点一次「保存并同步」。</p>'
-   +'<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="bkr-save">保存并同步</button><button type="button" class="btn" id="bkr-push">开启手机通知</button><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button><button type="button" class="btn" id="bkr-log">唤醒记录</button><button type="button" class="btn" id="bkr-pages">工作区</button></div>'
+   +'<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="bkr-save">保存并同步</button><button type="button" class="btn" id="bkr-push">开启手机通知</button><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button><button type="button" class="btn" id="bkr-log">唤醒记录</button><button type="button" class="btn" id="bkr-pages">工作区</button><button type="button" class="btn" id="bkr-health">健康小结</button></div>'
    +'<p class="hint" id="bkr-st" style="margin-bottom:0;white-space:pre-line"></p></div>';
   sec.insertBefore(w,sec.firstChild);
   el('bkr-on').addEventListener('click',run(async function(){
@@ -160,6 +160,11 @@ function card(){
   el('bkr-log').addEventListener('click',run(async function(){need();var g=await api('/log'),L=g.log;if(!L.length)return '还没有唤醒过。';
     return (g.usage?'今天已用 '+g.usage.used+' / '+g.usage.budget+' token'+(g.usage.month?' · 本月自主活动约 '+g.usage.cost.toFixed(2)+' / '+g.usage.monthly+' 欧':'')+'\n':'')+L.slice(0,15).map(function(r){var d=new Date(r.at);return (d.getMonth()+1)+'/'+d.getDate()+' '+hm(r.at)+(r.kind==='manual'?'（手动）':'')+' · '+outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'}))+(r.tok?' · '+(r.approx?'约 ':'')+r.tok+' token'+(r.cost?' · '+r.cost.toFixed(3)+' 欧':''):'')+' · '+r.model}).join('\n')}));
   el('bkr-pages').addEventListener('click',openPages);
+  el('bkr-health').addEventListener('click',run(async function(){need();var h=await api('/health'),old=el('bkr-hbox');if(old)old.remove();
+    var w=document.createElement('div');w.id='bkr-hbox';w.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px';w.innerHTML='<button type="button" class="btn">复制健康地址</button><button type="button" class="btn">删除健康小结</button>';el('bkr-st').after(w);
+    w.children[0].addEventListener('click',function(){var u=S.url+'/health?k='+h.key;navigator.clipboard.writeText(u).then(function(){say('地址已复制，粘贴到快捷指令里。它相当于一把只能送健康小结的钥匙，不要发给别人。')},function(){say('没能自动复制，请长按复制：\n'+u)})});
+    w.children[1].addEventListener('click',run(async function(){await api('/health-clear',{});return '云端的健康小结已删除。要彻底停掉，把手机里的自动化也关掉。'}));
+    return h.last?'最近一次收到：'+new Date(h.last.at).toLocaleString('zh-CN')+'\n'+h.last.lines.join('\n'):'还没有收到过。复制下面的地址，放进 iPhone 的快捷指令。'}));
   fill()}
 function need(){if(!S.on)throw new Error('先点「保存并同步」启用管家')}
 function say(t){el('bkr-st').textContent=t}

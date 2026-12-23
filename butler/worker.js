@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 5;
+const VERSION = 6;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -41,6 +41,15 @@ async function route(req, env, ctx) {
   if (!env.KV) return json({ error: '管家缺少名为 KV 的存储绑定' }, 500);
   if (String(env.BUTLER_TOKEN || '').length < 16) return json({ error: '管家还没设置 BUTLER_TOKEN，或少于 16 位' }, 500);
   if (p === '/') return json({ ok: true, name: 'ib-butler', version: VERSION });
+  if (p === '/health' && req.method === 'POST') {      // 手机快捷指令送来的健康小结：用单独的钥匙，只能写这一样
+    if (!await same(url.searchParams.get('k') || '', await healthKey(env))) return new Response('钥匙不对，请在 IB 里重新复制地址', { status: 401, headers: CORS });
+    const raw = await req.text(); let b;
+    if (raw.length > 300000) return new Response('内容太长，检查快捷指令里的日期筛选', { status: 413, headers: CORS });
+    try { b = JSON.parse(raw); } catch (e) { return new Response('没看懂：请求体要选 JSON', { status: 400, headers: CORS }); }
+    const h = readHealth(b);
+    if (h.lines.length) await env.KV.put('health', await seal(env, { at: Date.now(), lines: h.lines }));
+    return new Response((h.lines.length ? '收到了：\n' + h.lines.join('\n') : '没有收到能用的数据') + (h.bad.length ? '\n没看懂：\n' + h.bad.join('\n') : ''), { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
   if (!await authed(req, env)) return json({ error: '管家密码不对' }, 401);
   const m = req.method + ' ' + p;
 
@@ -57,6 +66,8 @@ async function route(req, env, ctx) {
     const use = await usageNow(env, plan), est = estimate(b.snapshot, buildPrompt(b.snapshot, [], 'cron', Date.now(), [], pages));
     return json({ ok: true, at: Date.now(), est, outMax: OUT_MAX, maxCost: cost(use, est, OUT_MAX), web: !!plan.web && canWeb(b.snapshot), webCost: webMax(use, est), usage: use, pages: pages.list.length });
   }
+  if (m === 'GET /health') return json({ key: await healthKey(env), last: await lastHealth(env) });
+  if (m === 'POST /health-clear') { await env.KV.delete('health'); return json({ ok: true }); }
   if (m === 'GET /pages') return json(await readPages(env, url.searchParams.get('fid') || ''));
   if (m === 'POST /pages') {                           // 云端是空的（停用过、换了新管家）才放回去，不覆盖 TA 写的
     const b = await req.json(), k = 'pages:' + b.fid;
@@ -88,7 +99,7 @@ async function route(req, env, ctx) {
   }
   if (m === 'GET /log') return json({ log: await readLog(env), usage: await usageNow(env, await env.KV.get('plan', 'json')) });
   if (m === 'POST /erase') {   // 停用：删掉全部资料，只留推送用的密钥对和用量数字（重新启用不会让额度从头算）
-    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin']) await env.KV.delete(k);
+    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin', 'health']) await env.KV.delete(k);
     for (const k of await msgKeys(env)) await env.KV.delete(k);
     for (const prefix of ['pages:', 'lost:']) for (const k of (await env.KV.list({ prefix })).keys) await env.KV.delete(k.name);
     return json({ ok: true });
@@ -155,6 +166,7 @@ async function wake(env, kind, slot, key) {
     const s = await unseal(env, raw);
     rec.model = s.api.model; rec.fid = s.fid;
     const plan = await env.KV.get('plan', 'json'), use = await usageNow(env, plan), pages = await readPages(env, s.fid);
+    s.health = await lastHealth(env).catch(() => null);
     const waiting = await inbox(env), past = (await readLog(env)).filter(r => r.fid === s.fid), mk = w => buildPrompt(s, waiting, kind, t0, past, pages, w);
     const prompt = mk(false), est = estimate(s, prompt), web = !!(plan && plan.web) && canWeb(s) && webOk(use, est);
     const max = est + OUT_MAX, maxCost = cost(use, est, OUT_MAX);
@@ -205,6 +217,49 @@ async function wake(env, kind, slot, key) {
     log.unshift(rec); await env.KV.put('log', JSON.stringify(log.slice(0, LOG_MAX)));
   } catch (e) {}
   return rec;
+}
+/* ── 健康小结：快捷指令把「查找健康样本」的结果原样送来（一行一条），在这里算成几句话，原始数据不留 ── */
+async function healthKey(env) { return b64((await sha('ib-butler-health:' + env.BUTLER_TOKEN)).slice(0, 24)); }
+async function lastHealth(env) { const v = await env.KV.get('health'); return v ? await unseal(env, v) : null; }
+const rows = v => (Array.isArray(v) ? v : String(v == null ? '' : v).split('\n')).map(x => String(x).trim()).filter(Boolean);
+export function whenOf(t) {                              // 只用来算时长和显示几点，不管时区
+  const s = String(t).replace(/[\u202f\u00a0]/g, ' ');
+  let m = /(\d{4})\s*[-\/年.]\s*(\d{1,2})\s*[-\/月.]\s*(\d{1,2})\D*?(上午|下午|凌晨|早上|中午|晚上)?\s*(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?\s*([ap]\.?m)?/i.exec(s);
+  if (m) {
+    let h = +m[5]; const pm = /下午|晚上|中午|^p/i.test(m[4] || m[8] || ''), am = /上午|凌晨|早上|^a/i.test(m[4] || m[8] || '');
+    if (pm && h < 12) h += 12; if (am && h === 12) h = 0;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], h, +m[6], +(m[7] || 0));
+  }
+  m = Date.parse(s.replace(/\bat\b|,|à/g, ' ').replace(/(\d)\s*([ap])\.?m\.?/i, '$1 $2m') + ' UTC');
+  return Number.isNaN(m) ? null : m;
+}
+export function readHealth(b) {
+  const lines = [], bad = [], o = b && typeof b === 'object' ? b : {};
+  const nums = (k, name) => {
+    const r = rows(o[k]), v = r.map(x => { const m = /-?\d+(?:\.\d+)?/.exec(x.replace(/(\d)[,\s\u202f\u00a0](?=\d{3}(\D|$))/g, '$1')); return m ? +m[0] : NaN; }).filter(Number.isFinite);
+    if (r.length && !v.length) bad.push(name + '：' + r[0].slice(0, 40));
+    return v;
+  };
+  const val = rows(o.sleep), a = rows(o.sleep_start), z = rows(o.sleep_end);
+  if (a.length || z.length || val.length) {
+    if (a.length !== z.length || val.length !== a.length) bad.push('睡眠：三项条数对不上（' + [val.length, a.length, z.length].join(' / ') + '）');
+    else {
+      const all = val.map((v, i) => [v, whenOf(a[i]), whenOf(z[i])]);
+      if (all.some(x => x[1] == null || x[2] == null)) bad.push('睡眠时间：' + a[0].slice(0, 40));
+      else {                                          // 手表和手机可能各记一份：重叠的只算一次；躺着没睡、醒着的不算
+        const seg = all.filter(x => !/清醒|在床|卧床|床上|awake|in ?bed/i.test(x[0]) && x[2] > x[1]).map(x => x.slice(1)).sort((x, y) => x[0] - y[0]), u = [];
+        for (const x of seg) { const l = u[u.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else u.push([...x]); }
+        const min = Math.round(u.reduce((n, x) => n + x[1] - x[0], 0) / 60000), hm = t => new Date(t).toISOString().slice(11, 16);
+        if (min > 0 && min <= 1440) lines.push('过去一天睡了 ' + Math.floor(min / 60) + ' 小时 ' + min % 60 + ' 分（' + hm(u[0][0]) + ' 入睡，' + hm(u[u.length - 1][1]) + ' 最后一次醒来）');
+        else bad.push(min ? '睡眠：加起来超过一天，检查日期筛选' : '睡眠：只有躺下或醒着的记录');
+      }
+    }
+  }
+  const sum = v => Math.round(v.reduce((x, y) => x + y, 0)), st = nums('steps', '步数'), ex = nums('exercise', '锻炼'), hr = nums('heart', '静息心率');
+  if (st.length) lines.push('过去一天走了 ' + sum(st) + ' 步');
+  if (ex.length) lines.push('过去一天锻炼 ' + sum(ex) + ' 分钟');
+  if (hr.length) lines.push('静息心率约 ' + Math.round(hr.reduce((x, y) => x + y, 0) / hr.length) + ' 次/分');
+  return { lines, bad };
 }
 /* ── 工作区：TA 自己的本子。每页 { id, n, title, text, at, old, src }，n 是给 TA 看的页码，改写前的旧稿留在 old ── */
 async function readPages(env, fid) {
@@ -264,6 +319,8 @@ export function buildPrompt(s, waiting, kind, now, past = [], book = { list: [] 
   if (past.length) L.push('【你最近几次被唤醒的记录】\n' + past.slice(0, 5).reverse().map(r => '[' + fmt(r.at) + '] '
     + (r.result === 'sent' ? '你发了消息' : r.result === 'pass' ? '你没有发消息' : r.result === 'budget' ? '额度用完，没有叫醒你' : '技术故障')
     + (r.web ? '，上网查了' + r.web.map(q => '「' + q + '」').join('') : '') + (r.wrote ? '，在工作区写了' + r.wrote.map(w => '「' + w.title + '」').join('') : '') + (r.note ? '；你记了一句：' + r.note : '')).join('\n'));
+  if (s.health && now - s.health.at < 36 * 3600000) L.push('【' + user + '的身体小结】手机在 ' + fmt(s.health.at) + ' 记下的：\n' + s.health.lines.map(x => '- ' + x).join('\n')
+    + '\n没列出来的就是没有记录，不代表没有发生；数字也可能不准。心里有数就好，不用逐条说起，也不要据此下判断。');
   const pages = [...book.list].sort((a, b) => b.at - a.at), open = pages.find(p => p.n === book.next) || pages[0];
   L.push('【你的工作区】\n这是你自己的本子，只有你能写。' + user + '平时只看到页名，想看时可以点开全文。\n'
     + (open ? '目录：\n' + pages.slice(0, 20).map(p => '第 ' + p.n + ' 页「' + p.title + '」' + fmt(p.at)).join('\n') + (pages.length > 20 ? '\n（更早的还有 ' + (pages.length - 20) + ' 页）' : '')
@@ -377,7 +434,10 @@ async function inbox(env) {
 /* ── 鉴权与加密 ── */
 async function sha(s) { return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
 async function authed(req, env) {
-  const a = await sha((req.headers.get('Authorization') || '').replace(/^Bearer /, '')), b = await sha(env.BUTLER_TOKEN);
+  return same((req.headers.get('Authorization') || '').replace(/^Bearer /, ''), env.BUTLER_TOKEN);
+}
+async function same(x, y) {
+  const a = await sha(x), b = await sha(y);
   let d = 0; for (let i = 0; i < 32; i++) d |= a[i] ^ b[i];
   return d === 0;
 }
