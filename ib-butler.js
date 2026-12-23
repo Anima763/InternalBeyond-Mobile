@@ -211,7 +211,7 @@ function card(){
   fill()}
 function need(){if(!S.on)throw new Error('先点「保存并同步」启用管家')}
 function say(t){el('bkr-st').textContent=t}
-function run(fn){return async function(){var at=this&&this.closest?(this.closest('.bks-r')||(this.closest('.bks-go'))):null;if(busy){toast('上一步还没做完');return}busy=true;(at||el('bks-top')).after(el('bkr-st'));say('请稍等…');try{say(await fn())}catch(e){say('没成功：'+((e&&e.message)||e))}finally{busy=false}}}
+function run(fn){return async function(){var at=this&&this.closest?(this.closest('.bks-r')||this.closest('.bks-go')||(this.closest('details')||document.createElement('i')).querySelector('.bks-r')):null;if(busy){toast('上一步还没做完');return}busy=true;(at||el('bks-top')).after(el('bkr-st'));say('请稍等…');try{say(await fn())}catch(e){say('没成功：'+((e&&e.message)||e))}finally{busy=false}}}
 async function enable(){
   var url=el('bkr-url').value.trim().replace(/\/+$/,''),token=el('bkr-token').value.trim(),fid=el('bkr-fid').value;
   if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
