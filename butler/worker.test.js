@@ -58,12 +58,12 @@ test('选择不联系：不留消息、不推送、当天不再叫', async () =>
   assert.equal((await call(env, '/inbox')).messages.length, 0);
   assert.equal((await call(env, '/log')).log[0].result, 'pass');
 });
-test('沉默时的留言：加密存放，你看得到，TA 下次醒来也知道', async () => {
+test('沉默的原因：加密存放，你看得到，TA 下次醒来也知道', async () => {
   const env = mkEnv(); let body; await call(env, '/sync', sync());
   mockApi((u, o) => { body = o.body; return reply('<pass>让你多睡会儿</pass>'); });
   await call(env, '/wake', {});
   assert.ok(!env.m.get('log').includes('多睡')); assert.equal((await call(env, '/log')).log[0].note, '让你多睡会儿');
-  await call(env, '/wake', {}); assert.match(body, /你选择不联系，留言：让你多睡会儿/);
+  await call(env, '/wake', {}); assert.match(body, /你选择不联系，原因：让你多睡会儿/);
   await call(env, '/log'); assert.ok(!env.m.get('log').includes('多睡'));
 });
 test('失败最多试 3 次，不伪造消息，日志不漏 Key', async () => {
@@ -82,6 +82,26 @@ test('选择联系：三种接口格式都能进收件箱，收取后清掉', as
     const ms = (await call(env, '/inbox')).messages; assert.equal(ms[0].text, '在想你'); assert.equal(ms[0].fid, 'f1');
     await call(env, '/ack', { ids: [ms[0].id] }); assert.equal((await call(env, '/inbox')).messages.length, 0);
   }
+});
+test('额度：带输出上限、累计用量、不够就不调用', async () => {
+  const env = mkEnv(), b = sync(); b.plan.budget = 9000; let n = 0, sent; await call(env, '/sync', b);
+  mockApi((u, o) => { n++; sent = JSON.parse(o.body); return Response.json({ choices: [{ message: { content: '<pass>累了</pass>' } }], usage: { prompt_tokens: 5000, completion_tokens: 200 } }); });
+  assert.equal((await call(env, '/wake', {})).tok, 5200); assert.equal(sent.max_tokens, 3000);
+  assert.equal((await call(env, '/log')).usage.used, 5200);
+  b.plan.budget = 8300; await call(env, '/sync', b);   // 剩 3100：放得下输出、放不下输入
+  assert.equal((await call(env, '/wake', {})).result, 'budget'); assert.equal(n, 1);
+  b.plan.budget = 100; assert.equal((await call(env, '/sync', b)).status, 400);
+});
+test('收了费的失败不重试；参数名被拒会换一个', async () => {
+  const env = mkEnv(); let n = 0; await call(env, '/sync', sync());
+  mockApi(() => { n++; return Response.json({ choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 3000 } }); });
+  for (let i = 0; i < 3; i++) await runCron(env, at('2026-12-23T09:00:00Z') + i * 300000);
+  assert.equal(n, 1);
+  mockApi(() => { throw new DOMException('t', 'TimeoutError'); }); const before = (await call(env, '/log')).usage.used;
+  assert.equal((await call(env, '/wake', {})).billed, true); assert.ok((await call(env, '/log')).usage.used >= before + 3000);
+  const bodies = [];
+  mockApi((u, o) => { bodies.push(JSON.parse(o.body)); return bodies.length === 1 ? new Response("use 'max_completion_tokens'", { status: 400 }) : reply('<pass>x</pass>'); });
+  assert.equal((await call(env, '/wake', {})).result, 'pass'); assert.equal(bodies[1].max_completion_tokens, 3000); assert.equal(bodies[1].max_tokens, undefined);
 });
 /* 用 node:crypto 按 RFC 8291 独立解一遍，确认手机端能解开 */
 function decrypt(ecdh, auth, buf) {
