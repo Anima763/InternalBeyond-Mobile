@@ -171,7 +171,7 @@ function card(){
     var b=el('bkr-ph');b.textContent='';p.list.forEach(function(x){var i=new Image();i.alt='';i.src=x.data;b.appendChild(i)});
     return p.hold?'TA 上次想看，但接口没能打开照片：'+p.hold.slice(0,120)+'\n重新挑一次照片会再试。':n?n+' 张在等 TA 看。':'现在没有照片。'}
   function shrink(f){return new Promise(function(ok,no){var u=URL.createObjectURL(f),i=new Image();i.onerror=function(){URL.revokeObjectURL(u);no(new Error('有一张照片打不开'))};
-    i.onload=function(){var k=Math.min(1,1024/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.82))};i.src=u})}
+    i.onload=function(){var k=Math.min(1,768/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.82))};i.src=u})}
   onOpen('photo',showPh);
   el('bkr-padd').addEventListener('click',function(){if(!S.on){run(function(){need()}).call(this);return}el('bkr-pfile').value='';el('bkr-pfile').click()});
   el('bkr-pfile').addEventListener('change',function(){var fs=Array.from(this.files||[]);if(!fs.length)return;run(async function(){

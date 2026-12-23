@@ -16,7 +16,7 @@ const CALL_TIMEOUT = 120000;
 const WEB_STEPS = 2;        // 上网那次：搜索和打开网页合计最多几步
 const WEB_READ = 6000;      // 估算用：每一步大约读进来多少 token
 const PHOTO_MAX = 4;         // 最多几张照片同时等着给 TA 看
-const PHOTO_TOK = 1600;      // 估算用：一张照片大约多少 token
+const PHOTO_TOK = 700;       // 估算用：一张长边 768 的照片最多约多少 token（按 32px 一格、乘 1.2 算）
 const WEB_FEE = 0.01;       // OpenAI 网页搜索每次的单价（每 1000 次 10）
 const enc = new TextEncoder(), dec = new TextDecoder();
 
