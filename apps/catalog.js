@@ -15,7 +15,7 @@ window.IB_APP_CATALOG={
     {
       "id": "cinema",
       "name": "观影室",
-      "version": "1.16.0",
+      "version": "1.16.1",
       "file": "ib-app-cinema.js",
       "desc": "和 TA 一起看片：片子在电脑上放、手机跟着字幕计时，或放手机里的视频；看完各写观后感，留下观影记录",
       "icon": "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"12\" rx=\"2.5\"/><path d=\"M3.5 9.5h17M7.5 6v12M16.5 6v12\"/><path d=\"M10.8 11v4l3.4-2z\"/>"

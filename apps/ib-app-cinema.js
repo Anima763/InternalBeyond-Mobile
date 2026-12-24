@@ -1,4 +1,5 @@
-/* IB 桌面 APP · 观影室 v1.16.0 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+/* IB 桌面 APP · 观影室 v1.16.1 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+   v1.16.1（本仓库改）：打分改成满分 5，半分一档。
    v1.16.0（本仓库改）：观影历史改成封面墙；每部片可以自己放封面、改显示的片名、记两个人的分和一句话（wall_<key>，不动 film_ 里的原记录）；「手动加一部」补以前看过的（film_man_…）；删除挪到记录页底部。
    v1.15.2（本仓库改）：观后感和揭晓的说明不再举例（举什么 TA 就照着写什么），只留字数和「想到什么写什么」。
    v1.15.1（本仓库改）：观后感的说明改短：两三百字以内，想到什么写什么，可以写到自己和你们俩。
@@ -159,7 +160,7 @@
     +'.ci-film{display:block;min-width:0;padding:0;border:0;background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}.ci-film:active{transform:scale(0.98)}'
     +'.ci-pos{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:linear-gradient(165deg,#2a3a5e,#0f1730);box-shadow:0 6px 18px rgba(60,85,130,0.2)}.ci-pos img{width:100%;height:100%;object-fit:cover;display:block}.ci-pos em{padding:10px;font-family:var(--serif);font-style:normal;font-weight:600;font-size:0.92rem;line-height:1.4;color:#e6eefb;text-align:center;word-break:break-word}'
     +'.ci-film b{display:block;margin-top:8px;font-family:var(--serif);font-weight:600;font-size:0.86rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ci-film small{display:block;margin-top:2px;font-size:0.7rem;line-height:1.5;color:var(--tx2);font-variant-numeric:tabular-nums}'
-    +'.ci-rec{display:flex;gap:16px;margin:16px 2px 4px}.ci-rec .ci-pos{flex:none;width:112px;height:168px}.ci-rec .r{flex:1;min-width:0}.ci-rec .ci-hint{margin:0 0 10px}.ci-sc{display:flex;gap:18px}.ci-sc span{font-size:0.72rem;color:var(--tx2)}.ci-sc b{display:block;font-family:var(--serif);font-weight:600;font-size:1.5rem;line-height:1.25;color:var(--acc)}.ci-one{margin:10px 0 0;font-size:0.88rem;line-height:1.6;color:var(--tx);white-space:pre-wrap;word-break:break-word}'
+    +'.ci-rec{display:flex;gap:16px;margin:16px 2px 4px}.ci-rec .ci-pos{flex:none;width:112px;height:168px}.ci-rec .r{flex:1;min-width:0}.ci-rec .ci-hint{margin:0 0 10px}.ci-sc{display:flex;gap:18px}.ci-sc span{font-size:0.72rem;color:var(--tx2)}.ci-sc b{display:block;font-family:var(--serif);font-weight:600;font-size:1.5rem;line-height:1.25;color:var(--acc)}.ci-sc i{margin-left:2px;font-style:normal;font-weight:400;font-size:0.8rem;color:var(--tx3)}.ci-one{margin:10px 0 0;font-size:0.88rem;line-height:1.6;color:var(--tx);white-space:pre-wrap;word-break:break-word}'
     +'.ci-ed label{display:block;margin:16px 2px 6px;font-size:0.76rem;color:var(--tx2)}.ci-ed select{width:100%;height:42px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,0.4);color:var(--tx);font:inherit;font-size:1rem;padding:0 12px}body.theme-infernal .ci-ed select{background:rgba(14,22,42,0.5)}.ci-ed .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ci-ed .ci-rt{min-height:84px}.ci-ed .ci-pos{width:112px;height:168px;cursor:pointer;border:0;padding:0}'
     +'.ci-lay .ci-hint{font-size:0.78rem;line-height:1.7;color:var(--tx2);margin:12px 2px}'
     /* 设置层：不透明实色底（ov2 面板同一套渐变），不透底、不模糊 */
@@ -361,7 +362,7 @@
     var w=wallOf(f);var L=ns.filter(function(x){return !x.after}).sort(function(a,b){return a.sec-b.sec||a.at-b.at}),A=ns.filter(function(x){return x.after}).sort(function(a,b){return a.at-b.at}),nd=L.length;L=L.concat(A);var day=function(t){return new Date(t).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'})},t0=Math.min.apply(null,ns.map(function(x){return x.at}).concat(f.at||f.updated)),t1=(v&&v.at)||0;
     var row=function(x,i){if(x.q)return '<div class="ci-n q">'+fmt(x.sec)+'　'+an+' 安静地看着</div>';return '<div class="ci-n'+(x.ta?' ta':'')+'"><div class="h"><span>'+(x.after?day(x.at).replace(/^\d+年/,''):fmt(x.sec))+'</span><b>'+(x.ta?an:'我')+'</b><button data-i="'+i+'">后来想…</button></div>'+(x.img?'<img src="'+esc(x.img)+'" alt="">':'')+'<p>'+esc(x.text)+'</p>'+(x.later||[]).map(function(y){return '<div class="lt">'+(y.ta?an:'我')+'后来：'+esc(y.text)+'</div>'}).join('')+'</div>'};
     var wait=f.done&&(!v||!v.open);
-    var l=layer(w.title||f.title,'Our film log','<div class="ci-rec">'+poster(f)+'<div class="r"><p class="ci-hint">和 '+an+' · '+day(t0)+(t1&&day(t1)!==day(t0)?' 到 '+day(t1):'')+(f.done?' · 看完了':f.pc?' · 看到 '+fmt(f.sec):'')+'</p>'+(w.me||w.ta?'<div class="ci-sc">'+(w.me?'<span><b>'+esc(w.me)+'</b>我</span>':'')+(w.ta?'<span><b>'+esc(w.ta)+'</b>'+an+'</span>':'')+'</div>':'')+(w.one?'<p class="ci-one">'+esc(w.one)+'</p>':'')+'</div></div><div class="ci-btns"><button class="ci-mini'+(f.man?' acc':'')+'" id="ci-ed">封面和打分</button>'+(f.man?'<button class="ci-mini" id="ci-del">删除</button></div>':'<button class="ci-mini acc" id="ci-go">'+(f.pc?(f.done?'再看一遍':'接着看'):'再看一遍')+'</button>'+(f.done?'<button class="ci-mini" id="ci-rgo">'+(wait?'写观后感':'接着聊')+'</button>':'')+'</div>')
+    var l=layer(w.title||f.title,'Our film log','<div class="ci-rec">'+poster(f)+'<div class="r"><p class="ci-hint">和 '+an+' · '+day(t0)+(t1&&day(t1)!==day(t0)?' 到 '+day(t1):'')+(f.done?' · 看完了':f.pc?' · 看到 '+fmt(f.sec):'')+'</p>'+(w.me||w.ta?'<div class="ci-sc">'+(w.me?'<span><b>'+esc(w.me)+'<i>/5</i></b>我</span>':'')+(w.ta?'<span><b>'+esc(w.ta)+'<i>/5</i></b>'+an+'</span>':'')+'</div>':'')+(w.one?'<p class="ci-one">'+esc(w.one)+'</p>':'')+'</div></div><div class="ci-btns"><button class="ci-mini'+(f.man?' acc':'')+'" id="ci-ed">封面和打分</button>'+(f.man?'<button class="ci-mini" id="ci-del">删除</button></div>':'<button class="ci-mini acc" id="ci-go">'+(f.pc?(f.done?'再看一遍':'接着看'):'再看一遍')+'</button>'+(f.done?'<button class="ci-mini" id="ci-rgo">'+(wait?'写观后感':'接着聊')+'</button>':'')+'</div>')
       +(v&&v.open?'<div class="ci-lab" style="margin-top:22px">看完以后</div>'+revHtml(v,an):'')+(f.man?'':'<div class="ci-lab" style="margin-top:22px">边看边说</div>')+(f.man?'':nd?L.slice(0,nd).map(row).join(''):'<div class="ci-empty">这次没有留下带时间的话。</div>')+(A.length?'<div class="ci-lab" style="margin-top:22px">看完后聊的</div>'+A.map(function(x,i){return row(x,nd+i)}).join(''):'')+(f.man?'':'<div class="ci-btns" style="margin:26px 0 8px;justify-content:center"><button class="ci-mini" id="ci-del">删除这部片的记录</button></div>'));
     l.querySelector('#ci-ed').addEventListener('click',function(){openWall(f)});l.querySelector('#ci-del').addEventListener('click',function(){delFilm(f.key)});if(f.man)return;
     l.querySelector('#ci-go').addEventListener('click',function(){closeLay();if(f.pc){startClock(f,f.done?0:f.sec);return}pend={file:null,key:f.key,title:f.title,size:f.size,rec:f,sub:SUBS[f.key]||null};paintPending();try{q('#ci-pend').scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}});
@@ -374,12 +375,12 @@
   function poster(f){var w=wallOf(f);return '<span class="ci-pos">'+(w.cover?'<img src="'+esc(w.cover)+'" alt="">':'<em>'+esc(short(w.title||f.title,30))+'</em>')+'</span>'}
   function openWall(f){
     var neu=!f,w=neu?{}:Object.assign({},wallOf(f)),an=esc(aiName(neu?aiId:f.cfgId)||'TA'),busy=false;
-    var opt=function(v){var h='<option value="">还没打</option>';for(var n=20;n>=1;n--){var t=String(n/2);h+='<option'+(t===String(v||'')?' selected':'')+'>'+t+'</option>'}return h};
+    var opt=function(v){var h='<option value="">还没打</option>';for(var n=10;n>=1;n--){var t=String(n/2);h+='<option'+(t===String(v||'')?' selected':'')+'>'+t+'</option>'}return h};
     var dv=function(t){var d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
     var l=layer(neu?'手动加一部':'封面和打分',neu?'Add a film':'Cover and scores','<div class="ci-ed"><label>封面（点一下选图，竖的最好看）</label><button class="ci-pos" id="cw-c" type="button"></button><input type="file" id="cw-f" accept="image/*" style="display:none">'
       +'<label for="cw-t">片名</label><div class="ci-row"><input id="cw-t" maxlength="80" autocomplete="off"></div>'
       +(neu||f.man?'<label for="cw-d">哪天看的</label><div class="ci-row"><input id="cw-d" type="date"></div>':'')
-      +'<div class="two"><div><label for="cw-m">我打几分</label><select id="cw-m">'+opt(w.me)+'</select></div><div><label for="cw-a">'+an+' 打几分</label><select id="cw-a">'+opt(w.ta)+'</select></div></div>'
+      +'<div class="two"><div><label for="cw-m">我打几分（满分 5）</label><select id="cw-m">'+opt(w.me)+'</select></div><div><label for="cw-a">'+an+' 打几分</label><select id="cw-a">'+opt(w.ta)+'</select></div></div>'
       +'<label for="cw-o">一句话（可以不写）</label><textarea class="ci-rt" id="cw-o" maxlength="500"></textarea>'
       +'<div class="ci-btns"><button class="ci-mini acc" id="cw-s">存好</button>'+(neu?'':'<button class="ci-mini" id="cw-x">去掉封面</button>')+'</div></div>');
     var g=function(i){return l.querySelector('#'+i)},pc=function(){g('cw-c').innerHTML=w.cover?'<img src="'+esc(w.cover)+'" alt="">':'<em>选封面</em>'};
@@ -430,7 +431,7 @@
     if(has(aiId))return;if(cur&&!cur.isGroup&&has(cur.id)){aiId=cur.id;return}
     var rec=films.filter(function(f){return has(f.cfgId)})[0];if(rec){aiId=rec.cfgId;return}
     if(has(S.lastAi)){aiId=S.lastAi;return}aiId=aiList[0]?aiList[0].id:''}
-  function filmCard(f){var w=wallOf(f),sc=[w.me?'我 '+w.me:'',w.ta?(aiName(f.cfgId)||'TA')+' '+w.ta:''].filter(Boolean).join(' · ');
+  function filmCard(f){var w=wallOf(f),sc=[w.me?'我 ★'+w.me:'',w.ta?(aiName(f.cfgId)||'TA')+' ★'+w.ta:''].filter(Boolean).join(' · ');
     return '<button class="ci-film" type="button" data-key="'+esc(f.key)+'">'+poster(f)+'<b>'+esc(w.title||f.title)+'</b><small>'+esc(sc||(f.done?new Date(f.at||f.updated).toLocaleDateString('zh-CN'):f.pc?'看到 '+fmt(f.sec):'看过'))+'</small></button>'}
   async function paintLib(){
     if(!host)return;host.innerHTML='<div class="ci"><div class="ci-lib"><div class="ci-empty">读取片库…</div></div></div>';
@@ -637,7 +638,7 @@
   }
   async function leaveFilm(){if(V&&!F.file)V.pause();clearTimeout(rvT);saveRev();clearTimeout(saveT);clearTimeout(wdT);clearTimeout(uiT);clearInterval(pendT);pending=false;typ=null;if(F){try{await ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}if(sess)await endSession();releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};lastSaved=-1;wrapBusy=false;held='';chatIds='';notes=[];rev=null;rvWait=false}
   IBApps.register({
-    id:'cinema',name:'观影室',version:'1.16.0',sdk:2,wall:true,headless:true,
+    id:'cinema',name:'观影室',version:'1.16.1',sdk:2,wall:true,headless:true,
     icon:'<rect x="3.5" y="6" width="17" height="12" rx="2.5"/><path d="M3.5 9.5h17M7.5 6v12M16.5 6v12"/><path d="M10.8 11v4l3.4-2z"/>',
     mount:async function(h,c){
       host=h;ctx=c;css();host.style.padding='0';host.style.overflow='hidden';host.style.display='flex';host.style.flexDirection='column';
