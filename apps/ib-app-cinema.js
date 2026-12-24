@@ -1,4 +1,5 @@
-/* IB 桌面 APP · 观影室 v1.13.0 —— 选一段手机里的视频、配一份 .srt / .vtt 字幕，和 TA 一起看。
+/* IB 桌面 APP · 观影室 v1.14.0 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+   v1.14.0（本仓库改）：①「电脑上放」：没有视频，用一个时钟（mkClock，接口照 <video> 的样子）顶替播放器，跟着字幕走；对时间＝点听到的那句，或填播放器上的时间；字幕与进度存在 sub_<key> / film_<key>，关掉能接着看；相机键改成拍照。②字幕多认 .ass / .ssa 与 UTF-16。③说明改口：TA 可以猜（说明是猜的）、可以改口、可以安静；主动开口时允许回「（安静看着）」。④每句话记下片子的时间点（notes_<key>）。⑤「看完了」：各写各的观后感，都写完才揭晓（rev_<key>）。⑥观影记录页：按片子时间排的两个人的话、观后感、后来想的；旧的不改，只往后加。
    v1.13.0：放映页界面——①所有按钮去掉圆角胶囊外框，只留图标与字（图标 15→20px，«10 10» 字号 0.72→0.78rem，⋯ 放大）；②倍速、弹幕两颗换成图标：倍速＝两个描边三角，换档时轻提示当前档位；弹幕＝方框里一个「弹」，右下角小圆开着实心、关着带斜杠；③底栏进度条与按钮行的间距 6→0，进度条往下靠；④顶栏「整片聊聊」键撤掉（wrapUp 代码留着，暂时没有入口；播完不再提示去按它）；⑤设置层标题「观影室设置」下补英文小字 Cinema Settings（照片库页 .ci-tt small 的写法）。
    v1.12.0：「选一部片」一律新开一条记录与频道（key＝hash(文件名)_大小_时间），只有从观影历史点记录再看才接着原频道与聊天；旧记录（无时间后缀）照样能接。
    v1.11.0（降级，根治「看过一次就再也放不了」）：整个「读进内存」路径删除。根因：这台机器的文件选择器给的文件不支持随机读，1.4.0 起每次开播都把整段视频顺序读进一个 Blob 再喂播放器——低配机上第一次能过，上一次的 Blob 还没释放时第二次读就撞上浏览器 Blob 存储上限，源文件读取直接报「network error」，「读进内存再试」同样撞墙，只有杀掉进程（重启几次）才恢复；删观影记录其实无关。现在视频一律按原样直接交给播放器顺序播放（1.3.0 起就实证「新片能放」走的就是这条路），内存里不再有第二份视频；开播后才探一次能否随机读，探不过就只禁拖进度与 «10 10»（提示一句），不影响播放；直挂失败只给「重选文件」与原因。
@@ -39,13 +40,13 @@
   };
   var CARDS=[
     ['画面',[['sel','stage','画面大小','舞台的高度上限：横版视频按宽占满，竖版视频受此限、两侧留黑'],,['sel','see','给 TA 看画面','只发给识图的 TA。每条消息＝每句话带上此刻一帧；留影时＝只在按过相机键才带'],['sel','vq','画面画质','发给 TA 的那一帧多大'],['sw','keep','留影存进聊天','开＝留影作为图片留在聊天记录里；关＝只发给 TA，不落库'],['sw','cc','舞台字幕','画面上叠显字幕'],['sw','dm','弹幕','你和 TA 的话飞过画面']]],
-    ['陪看',[['sel','subN','附给 TA 的字幕','每句话带上播放点之前的几条台词；越多越准，也越费 token'],['sel','sumEvery','前情梗概','看过这么久就把之前的台词压一次梗概，随每句话带上'],['sel','nudge','TA 主动开口','放映中一直没人说话满这么久，TA 先开口']]],
+    ['陪看',[['sel','subN','附给 TA 的字幕','每句话带上播放点之前的几条台词；越多越准，也越费 token'],['sel','sumEvery','前情梗概','看过这么久就把之前的台词压一次梗概，随每句话带上'],['sel','nudge','TA 可以先开口','没人说话满这么久，问 TA 一次想不想说；TA 可以继续安静。每问一次都算一次花费']]],
     ['播放',[['sel','rate','倍速',''],['sel','fsOri','全屏方向','跟随画面＝横版视频横屏、竖版竖屏；全屏里也可按转屏键切换']]]
   ];
   var VQ={l:{e:384,q:0.6},m:{e:512,q:0.72},h:{e:768,q:0.8}};
   var STAGE={s:'40vh',m:'58vh',l:'72vh'};
-    var F=null,V=null,subs=[],subName='',sess=null,sum={text:'',upTo:0},sumBusy=false,aiList=[],aiId='',films=[],pend=null,held='',pending=false,pendAt=0,pendT=null,wdT=null,uiT=null,fsMode='',onFsc=null;
-  var tickT=null,saveT=null,onMsg=null,onTurn=null,onDelta=null,onVis=null,lastSaved=-1,wrapBusy=false,dragging=false,sumChk=0,lane=0,fs=false,chatIds='',typ=null;
+    var F=null,V=null,subs=[],subName='',sess=null,sum={text:'',upTo:0},sumBusy=false,aiList=[],aiId='',films=[],pend=null,held='',notes=[],rev=null,rvWait=false,lastSec=0,pending=false,pendAt=0,pendT=null,wdT=null,uiT=null,fsMode='',onFsc=null;
+  var tickT=null,saveT=null,onMsg=null,onTurn=null,onDelta=null,onVis=null,lastSaved=-1,wrapBusy=false,dragging=false,sumChk=0,lane=0,fs=false,chatIds='',typ=null,rvT=null,lastT=true;
   function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function q(sel){return host?host.querySelector(sel):null}
   function toast(t){try{ctx.ui.toast(t)}catch(e){}}
@@ -140,6 +141,16 @@
     +'.ci-in .cv-mini.on{color:var(--acc);border-color:var(--acc);box-shadow:0 0 0 3px rgba(114,168,216,0.2)}.ci-in .cv-mini:disabled{opacity:0.4}'
     +'.ci-chip{flex:none;position:relative;display:none;width:46px;height:42px;border-radius:12px;overflow:hidden;border:1px solid var(--acc)}.ci-chip img{width:100%;height:100%;object-fit:cover;display:block}.ci-chip.on{display:block}'
     +'.ci-chip span{position:absolute;right:0;top:0;width:16px;height:16px;border-radius:0 0 0 8px;background:rgba(10,20,40,0.7);color:#fff;font-size:0.66rem;line-height:16px;text-align:center;cursor:pointer}'
+    /* 1.14.0：电脑上放＝时钟舞台；时间点、观后感、观影记录 */
+    +'.ci-stage.clk{background:linear-gradient(165deg,#1a2540,#0b1120)}.ci-stage.clk .ci-ui{opacity:1;pointer-events:auto}.ci-stage.clk.ready .ci-umid,.ci-stage.clk #ci-dmb,.ci-stage.clk #ci-ccb,.ci-stage.clk #ci-full{display:none}.ci-stage.clk .ci-fb.pp.fso{display:inline-flex}'
+    +'.ci-stage.clk .ci-cc,.ci-stage.clk.ui .ci-cc{top:44%;bottom:auto;transform:translateY(-50%);font-size:1.02rem;max-height:46%;overflow:hidden}'
+    +'.ci-nt{font-size:0.62rem;letter-spacing:0.04em;color:var(--tx3);margin:-6px 0 2px 5px;align-self:flex-start;font-variant-numeric:tabular-nums}.ci-nt.me{align-self:flex-end;margin:-6px 6px 2px 0}.ci-nt.c{align-self:center;margin:2px 0;font-size:0.72rem}'
+    +'.ci-cue{display:flex;gap:12px;width:100%;padding:12px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--tx);font:inherit;font-size:0.88rem;line-height:1.5;text-align:left;cursor:pointer}.ci-cue i{flex:none;width:52px;font-style:normal;font-size:0.72rem;color:var(--tx3);padding-top:2px;font-variant-numeric:tabular-nums}.ci-cue.now{color:var(--acc)}'
+    +'.ci-row{display:flex;gap:8px;align-items:center}.ci-row input{flex:1;min-width:0;height:42px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,0.4);color:var(--tx);font:inherit;font-size:1rem;padding:0 12px;outline:none}body.theme-infernal .ci-row input{background:rgba(14,22,42,0.5)}'
+    +'.ci-rt{width:100%;box-sizing:border-box;min-height:150px;resize:vertical;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,0.5);color:var(--tx);font:inherit;font-size:1rem;line-height:1.7;padding:12px 14px;outline:none}body.theme-infernal .ci-rt{background:rgba(14,22,42,0.5)}'
+    +'.ci-n{padding:12px 2px;border-bottom:1px solid var(--line)}.ci-n .h{display:flex;gap:8px;align-items:baseline;font-size:0.72rem;color:var(--tx3)}.ci-n .h b{font-weight:600;color:var(--tx2)}.ci-n .h span{font-variant-numeric:tabular-nums}.ci-n .h button{margin-left:auto;border:0;background:none;color:var(--tx3);font:inherit;padding:4px 0;cursor:pointer}'
+    +'.ci-n p{margin:5px 0 0;font-size:0.9rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;color:var(--tx)}.ci-n.ta .h b{color:var(--acc)}.ci-n.ta>p{padding-left:10px;border-left:3px solid var(--acc)}.ci-n img{display:block;width:150px;border-radius:10px;margin-top:8px}.ci-n .lt{margin:8px 0 0 14px;font-size:0.82rem;line-height:1.6;color:var(--tx2);white-space:pre-wrap}.ci-n.q{padding:8px 2px;font-size:0.74rem;color:var(--tx3)}'
+    +'.ci-lay .ci-hint{font-size:0.78rem;line-height:1.7;color:var(--tx2);margin:12px 2px}'
     /* 设置层：不透明实色底（ov2 面板同一套渐变），不透底、不模糊 */
     +'.ci-lay{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;background:linear-gradient(180deg,#f3f7fd 0%,#e9effa 62%,#e4ebf7 100%);color:var(--tx)}'
     +'body.theme-infernal .ci-lay{background:linear-gradient(180deg,#111b30 0%,#0d1526 60%,#0a111f 100%)}'
@@ -150,12 +161,20 @@
   /* ── 设置 / 存档 ── */
   async function loadS(){try{var s=await ctx.storage.get('cfg');if(s&&typeof s==='object'){Object.keys(OPT).forEach(function(k){if(s[k]===undefined)return;if(OPT[k].some(function(o){return String(o[0])===String(s[k])}))S[k]=(typeof OPT[k][0][0]==='number')?Number(s[k]):String(s[k])});if(typeof s.lastAi==='string')S.lastAi=s.lastAi}}catch(e){}}
   function saveS(){try{ctx.storage.set('cfg',S)}catch(e){}}
-  function filmRec(){return {key:F.key,title:F.title,name:F.name,size:F.size,dur:F.dur||0,sec:0,done:!!F.done,cfgId:sess?sess.cfgId:(F.cfgId||''),threadId:sess?sess.threadId:(F.threadId||''),subName:subName||'',subN:subs.length,updated:Date.now()}}
+  function filmRec(){return {key:F.key,title:F.title,name:F.name,size:F.size,dur:F.dur||0,sec:(!F.file&&V)?Math.floor(V.currentTime||0):0,pc:F.pc?1:0,done:!!F.done,cfgId:sess?sess.cfgId:(F.cfgId||''),threadId:sess?sess.threadId:(F.threadId||''),subName:subName||'',subN:subs.length,updated:Date.now()}}
   function saveFilm(){if(!F)return;clearTimeout(saveT);saveT=setTimeout(function(){try{if(F)ctx.storage.set('film_'+F.key,filmRec())}catch(e){}},600)}
   /* ── 字幕：只进内存 ── */
-  function decode(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){}try{return new TextDecoder('gb18030').decode(buf)}catch(e){}return new TextDecoder('utf-8').decode(buf)}
+  function decode(buf){try{var b2=new Uint8Array(buf);if(b2[0]===0xFF&&b2[1]===0xFE)return new TextDecoder('utf-16le').decode(buf);if(b2[0]===0xFE&&b2[1]===0xFF)return new TextDecoder('utf-16be').decode(buf)}catch(e){}try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){}try{return new TextDecoder('gb18030').decode(buf)}catch(e){}return new TextDecoder('utf-8').decode(buf)}
   function tsec(t){var m=String(t).trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/);if(!m)return NaN;return (parseInt(m[1]||'0',10)*3600)+(parseInt(m[2],10)*60)+parseInt(m[3],10)+parseInt(String(m[4]).padEnd(3,'0'),10)/1000}
+  /* 1.14.0：.ass / .ssa —— 只取 Events 里的 Dialogue，去掉样式、绘图和重复层 */
+  function parseAss(text){var out=[],seen={},fm=['layer','start','end','style','name','marginl','marginr','marginv','effect','text'],ev=false;
+    String(text).replace(/\r\n?/g,'\n').split('\n').forEach(function(l){l=l.replace(/^\uFEFF/,'').trim();if(/^\[/.test(l)){ev=/^\[events\]/i.test(l);return}if(!ev)return;
+      if(/^format\s*:/i.test(l)){fm=l.replace(/^format\s*:/i,'').split(',').map(function(x){return x.trim().toLowerCase()});return}
+      if(!/^dialogue\s*:/i.test(l))return;var a=l.replace(/^dialogue\s*:/i,'').split(','),n=fm.length,v=a.slice(0,n-1).concat(a.slice(n-1).join(',')),s0=tsec(v[fm.indexOf('start')]),e0=tsec(v[fm.indexOf('end')]),t=String(v[fm.indexOf('text')]||'');
+      if(/\{[^}]*\\p[1-9]/.test(t))return;t=t.replace(/\{[^}]*\}/g,'').replace(/\\N/gi,'\n').replace(/\\h/g,' ').trim();if(isNaN(s0)||isNaN(e0)||!t||seen[s0+t])return;seen[s0+t]=1;out.push([Math.round(s0*10)/10,Math.round(e0*10)/10,t.slice(0,400)])});
+    out.sort(function(a,b){return a[0]-b[0]});return out}
   function parseSubs(text){
+    if(/^\s*\[events\]/im.test(text)&&/^\s*dialogue\s*:/im.test(text))return parseAss(text);
     var out=[],lines=String(text).replace(/\r\n?/g,'\n').replace(/^\uFEFF/,'').split('\n'),i=0;
     while(i<lines.length){var l=lines[i].trim();var m=l.match(/(\S+)\s+-->\s+(\S+)/);
       if(m){var s=tsec(m[1]),e=tsec(m[2]);var buf=[];i++;while(i<lines.length&&lines[i].trim()!==''){buf.push(lines[i]);i++}
@@ -181,16 +200,25 @@
     if(rs.length)s+='\n[播放点之前最近的字幕]\n'+rs.map(function(c){return '['+fmt(c[0])+'] '+c[2].replace(/\n/g,' ')}).join('\n');
     else if(subs.length)s+='\n[播放点之前最近的字幕]\n（还没有台词）';
     if(sum.text)s+='\n[前情梗概（到 '+fmt(sum.upTo)+'）]\n'+sum.text;
-    if(frame)s+='\n[画面] 随本条消息附了此刻的一帧画面（'+fmt(sec)+'）；画面里若有字幕先读字幕。';
-    s+='\n'+bound(frame)+'\n[说明] 以上是这一轮你知道的全部：'+(subs.length?'字幕只到播放点为止，':'')+'后面的剧情你不知道，不预告、不猜。像坐在旁边一起看片的人那样接对方最上面那句话，一两句即可。';
+    if(frame)s+='\n[画面] '+(F.file?'随本条消息附了此刻的一帧画面（'+fmt(sec)+'）':'片子在电脑上放，对方用手机拍下了屏幕（'+fmt(sec)+' 左右），可能歪或反光')+'；画面里若有字幕先读字幕。';
+    s+='\n'+bound(frame)+'\n[说明] 以上是这一轮你知道的全部：'+(subs.length?'字幕只到播放点为止，':'')+'后面的剧情你还没看到。可以猜，说明是猜的；猜错了、想法变了就直接改口。接对方最上面那句话，通常一两句；没什么想说的，简单应一声也行。';
     return s;
   }
   function sysBlock(){
-    if(F.done)return '【观影室】你们已经一起看完《'+F.title+'》。「看完了」那条消息里附着整片梗概，那是你们一起看过的全部内容，可以聊全片了；梗概里没有的细节不要编。';
-    return '【观影室】你们正在一起看《'+F.title+'》：对方在放，你陪着看。对方每条消息的末尾会有一段「系统随消息附上的观影状态」——播放点之前的字幕（如有）、进度、前情梗概，以及消息里若附了画面才有的那一帧；那不是对方说的话，对方说的话在消息最上面。播放点之后的剧情你不知道，不预告、不猜结局、不引用没给你的台词，没给你的画面不描述。回复像坐在旁边看片的人随口说的话，一两句即可，不总结不分析。';
+    if(F.done&&rev){var ab=function(t){return short(String(t||''),900)};
+      return '【观影室】你们已经一起看完《'+F.title+'》。'+(rev.full?'下面是整片梗概，可以聊全片了；梗概里没有的细节不要编。\n[整片梗概]\n'+rev.full:'没有整片梗概，就着边看边说的那些话聊，不要编剧情。')
+        +(rev.open?(rev.me?'\n[对方的观后感]\n'+ab(rev.me):'')+(rev.ta?'\n[你的观后感]\n'+ab(rev.ta):''):'\n你们说好各写各的观后感，都写完才互相看。现在还没揭晓：你的内容先别在聊天里说。')}
+    if(F.done)return '【观影室】你们已经一起看完《'+F.title+'》，可以聊全片了；不记得、没给你的细节不要编。';
+    return '【观影室】你们正在一起看《'+F.title+'》：对方在放，你也在看。对方每条消息的末尾会有一段「系统随消息附上的观影状态」——播放点之前的字幕（如有）、进度、前情梗概，以及消息里若附了画面才有的那一帧；那不是对方说的话，对方说的话在消息最上面。播放点之后的剧情你还没看到：可以猜，说明是猜的；猜错了、想法变了就直接改口，不用维护前面说过的。这部片你以前就知道剧情的话，直说知道，别装第一次看，也别透露后面。没给你的台词不引用，没给你的画面不描述。电影在中心：喜欢、不喜欢、不同意都可以说。通常一两句就够，不必每句都评，不总结。';
   }
+  /* ── 1.14.0：时间点 —— 每句话记在片子的第几秒；旧的不改 ── */
+  var QUIET=/^[（(]?\s*安静(?:地)?看着\s*[)）]?[。.]?$/;
+  function saveNotes(){if(F)try{ctx.storage.set('notes_'+F.key,notes)}catch(e){}}
+  function saveRev(){if(F&&rev)try{ctx.storage.set('rev_'+F.key,rev)}catch(e){}}
+  function notesText(n){return notes.filter(function(x){return !x.q}).map(function(x){return '['+fmt(x.sec)+'] '+(x.ta?'你':'对方')+'：'+short(x.text.replace(/\s+/g,' '),160)}).join('\n').slice(-n)}
+  function bindNotes(rs){var ch=false;notes.forEach(function(x){if(x.id||x.ta)return;var m=rs.filter(function(m){return m.role==='user'&&!m.mark&&m.timestamp>=x.at-2000&&m.content===x.text})[0];if(m){x.id=m.id;ch=true}});if(ch)saveNotes()}
   async function updSum(){
-    if(!F||!V||sumBusy||!sess||!S.sumEvery||!subs.length)return;var sec=V.currentTime||0;if(sec-sum.upTo<S.sumEvery*60)return;
+    if(!F||!V||sumBusy||!sess||F.done||!S.sumEvery||!subs.length)return;var sec=V.currentTime||0;if(sec-sum.upTo<S.sumEvery*60)return;
     var now=Date.now();if(now-sumChk<60000)return;sumChk=now;
     var chunk=subText(sum.upTo,sec);if(chunk.length<200)return;
     sumBusy=true;var key=F.key;
@@ -219,11 +247,11 @@
   function paintChat(force){
     var box=chatBox();if(!box||!sess)return;var cur=ctx.chat.current();if(!cur||cur.id!==sess.cfgId||cur.threadId!==sess.threadId)return;
     var rs=[];try{rs=ctx.chat.recent(50)||[]}catch(e){}
-    var ids=rs.map(function(m){return m.id}).join(',');if(!force&&ids===chatIds)return;chatIds=ids;var sn=q('#ci-sn');if(sn)sn.textContent=rs.length+' 条';
+    bindNotes(rs);var ids=rs.map(function(m){return m.id}).join(',');if(!force&&ids===chatIds)return;chatIds=ids;var sn=q('#ci-sn');if(sn)sn.textContent=rs.length+' 条';
     var keepTyp=typ&&typ.row&&typ.row.parentNode===box;if(keepTyp)box.removeChild(typ.row);
     box.innerHTML='';
-    if(!rs.length){var h=document.createElement('div');h.className='ci-hello';h.textContent='播到想说的地方，在下面写给 TA；按相机键夹一帧画面一起发。'+(canSee()?'':' 这位 TA 的 API 不识图，只按字幕和进度陪看。');box.appendChild(h)}
-    var prev='';rs.forEach(function(m){var el=null;try{el=ctx.ui.msgEl(m.id,prev)}catch(e){el=null}if(el)box.appendChild(el);prev=m.id});
+    if(!rs.length){var h=document.createElement('div');h.className='ci-hello';h.textContent=(F.file?'播到想说的地方，在下面写给 TA；按相机键夹一帧画面一起发。':'电脑上开始放时，按一下上面的播放。听到台词后点「对时间」，点听到的那句就对上了。想让 TA 看画面，按相机键拍一张屏幕。')+(canSee()?'':' 这位 TA 的 API 不识图，只按字幕和进度陪看。');box.appendChild(h)}
+    var prev='';rs.forEach(function(m){var nl=function(t,c){var d=document.createElement('div');d.className='ci-nt '+(c||'');d.textContent=t;box.appendChild(d)};if(m.role==='assistant'&&QUIET.test(stripAi(m.content))){nl('TA 安静地看着','c');prev=m.id;return}if(rev&&!rev.open&&((rev.taId&&m.id===rev.taId))){nl('TA 的观后感写好了，等你写完一起看','c');prev=m.id;return}var el=null;try{el=ctx.ui.msgEl(m.id,prev)}catch(e){el=null}if(el)box.appendChild(el);prev=m.id;var x=notes.filter(function(n){return n.id===m.id})[0];if(x&&el)nl('片子 '+fmt(x.sec),x.ta?'':'me')});
     if(keepTyp)box.appendChild(typ.row);
     scrollBottom();
   }
@@ -235,13 +263,13 @@
   }
   function pendOff(){clearInterval(pendT);pendT=null;pending=false;pendAt=0;if(typ&&typ.row){try{typ.row.remove()}catch(e){}}typ=null;paintChat(true)}
   function onDeltaEv(ev){
-    if(!mine(ev)||!typ)return;var t=String(ev.text||''),k=String(ev.think||'');
+    if(!mine(ev)||!typ)return;if(rvWait){typ.got=true;return}var t=String(ev.text||''),k=String(ev.think||'');
     if(k&&typ.thWrap){typ.thWrap.style.display='';if(typ.thEl)typ.thEl.textContent=k}
     if(t&&typ.txtEl){typ.got=true;try{typ.bubble.classList.remove('typing')}catch(e){}typ.txtEl.textContent=t}
     var box=chatBox();if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<160)scrollBottom();
   }
   function danmaku(text,isMine){
-    var dm=q('.ci-dm');if(!dm||!S.dm)return;/* 1.10.0：普通舞台上也飞（此前 fs 恒为 false，弹幕键是死的） */var el=document.createElement('div');el.className='ci-dmi'+(isMine?' u':'');
+    var dm=q('.ci-dm');if(!dm||!S.dm||(F&&!F.file))return;/* 1.10.0：普通舞台上也飞（此前 fs 恒为 false，弹幕键是死的） */var el=document.createElement('div');el.className='ci-dmi'+(isMine?' u':'');
     el.textContent=(isMine?'我：':'')+short(String(text||'').replace(/\s+/g,' '),60);
     lane=(lane+1)%6;el.style.top=(lane*15+2)+'%';el.style.animationDuration=(7+Math.min(4,el.textContent.length/12))+'s';
     dm.appendChild(el);el.addEventListener('animationend',function(){try{el.remove()}catch(e){}});
@@ -249,7 +277,9 @@
   /* ── 画面：抓帧 / 留影 ── */
   function grabFrame(){try{if(!V||!V.videoWidth)return '';var vq=VQ[S.vq]||VQ.m;var w=Math.min(vq.e,V.videoWidth),h=Math.round(V.videoHeight*w/V.videoWidth);var c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(V,0,0,w,h);return c.toDataURL('image/jpeg',vq.q)}catch(e){return ''}}
   function paintChip(){var on=!!held;['.ci-chip','.ci-fchip'].forEach(function(s){var el=q(s);if(!el)return;el.classList.toggle('on',on);var im=el.querySelector('img');if(im)im.src=on?held:''});['#ci-cam','#ci-fcam'].forEach(function(s){var b=q(s);if(b)b.classList.toggle('on',on)})}
-  function snap(){if(!sess||!canSee()){toast('这位 TA 的 API 不识图，留影发不了画面');return}var f=grabFrame();if(!f){toast('画面还没准备好');return}held=f;vib();paintChip();toast(S.keep?'已夹住这一帧，随下一句发出并留在聊天里':'已夹住这一帧，随下一句发给 TA（不落库）')}
+  function shrink(src,edge,qu){return new Promise(function(res){var im=new Image();im.onload=function(){try{var k=Math.min(1,edge/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',qu))}catch(e){res('')}};im.onerror=function(){res('')};im.src=src})}
+  async function shot(file){var u=URL.createObjectURL(file),f=await shrink(u,768,0.8);URL.revokeObjectURL(u);if(!f){toast('这张照片读不出来');return}if(!F)return;held=f;paintChip();toast('拍好了，写句话一起发，或直接发')}
+  function snap(){if(F&&!F.file&&sess&&canSee()){var cf=q('#ci-shot');if(cf)cf.click();return}if(!sess||!canSee()){toast('这位 TA 的 API 不识图，留影发不了画面');return}var f=grabFrame();if(!f){toast('画面还没准备好');return}held=f;vib();paintChip();toast(S.keep?'已夹住这一帧，随下一句发出并留在聊天里':'已夹住这一帧，随下一句发给 TA（不落库）')}
   function unsnap(){held='';paintChip()}
   function curInput(){var fi=q('#ci-fin');if(fs&&fi)return fi;return q('.ci-ta')}
   async function sendNote(){
@@ -258,41 +288,103 @@
     if(!await ensureThread())return;
     var frame='';var seeOk=canSee();
     if(held&&seeOk)frame=held;else if(S.see==='turn'&&seeOk)frame=grabFrame();
-    var text=v||'这一幕，你看到什么了？';var ex={tail:tail(!!frame)};
+    var text=v||'这一幕，你看到什么了？';lastSec=V?Math.floor(V.currentTime||0):0;var nt={sec:lastSec,at:Date.now(),text:text};if(held&&seeOk)nt.img=await shrink(held,320,0.6);lastT=!F.done||(V&&!V.paused);if(lastT)notes.push(nt);var undo=function(){var i=notes.indexOf(nt);if(i>=0)notes.splice(i,1);saveNotes()};saveNotes();var ex={tail:tail(!!frame)};
     if(frame){if(held&&S.keep)ex.images=[frame];else ex.ephImages=[frame]}
     inp.value='';if(inp.tagName==='TEXTAREA')inp.style.height='';unsnap();danmaku(text,true);
-    try{var ok=await ctx.chat.send(text,ex);if(ok===false){toast('没有发出去');return}}catch(e){toast(String((e&&e.message)||e));return}
-    paintChat();if(!sess)return;sess.count++;sess.lastAct=Date.now();sess.nudgeN=0;
+    try{var ok=await ctx.chat.send(text,ex);if(ok===false){undo();toast('没有发出去');return}}catch(e){undo();toast(String((e&&e.message)||e));return}
+    paintChat(true);if(!sess)return;sess.count++;sess.lastAct=Date.now();sess.nudgeN=0;
   }
   function typing(){var inp=curInput();return !!(inp&&(String(inp.value||'').trim()||document.activeElement===inp))}
   async function tick(){
     if(!sess||!S.nudge||!host||!F||!V)return;var now=Date.now(),gap=S.nudge*60000;
-    if(document.hidden||typing()||V.paused||V.ended||pending){sess.lastAct=now;return}
+    if(document.hidden||typing()||V.paused||V.ended||pending||F.done||q('.ci-lay')){sess.lastAct=now;return}
     if(now-sess.lastAct<gap||sess.nudgeN>=2||now-sess.lastNudge<Math.max(gap,600000))return;
-    sess.lastNudge=now;sess.lastAct=now;sess.nudgeN++;
+    sess.lastNudge=now;sess.lastAct=now;sess.nudgeN++;lastT=true;lastSec=Math.floor(V.currentTime||0);
     var sec=fmt(V.currentTime||0);var ok=false;
-    try{ok=await ctx.chat.nudge({kind:'cinema',phase:'idle',label:'看到 '+sec+' · 一直没说话',content:'[观影室] 看到 '+sec+' 了，我一直没说话。',tail:tail(false)+'\n[主动开口] 对方看了一会儿没说话，你先开口：就刚才这段说点什么，一两句，自然一点。'})}catch(e){}
+    try{ok=await ctx.chat.nudge({kind:'cinema',phase:'idle',label:'看到 '+sec+' · 一直没说话',content:'[观影室] 看到 '+sec+' 了，我一直没说话。',tail:tail(false)+'\n[现在] 对方看了一会儿没说话，也许只是看进去了。对刚才这段有话想说就说；没有，或者觉得这时候开口会打断，就只回「（安静看着）」。安静也很好。'})}catch(e){}
     if(!ok&&sess){sess.nudgeN--;sess.lastNudge=now-Math.max(gap,600000)+30000}
   }
-  /* ── 整片聊聊 ── */
-  async function wrapUp(){
-    if(!F||wrapBusy)return;if(F.done&&!await ctx.ui.confirm('这部片已经标过「看完了」。再发一次整片梗概？','再发一次'))return;
-    if(!await ensureThread())return;
-    var btn=q('#ci-wrap');wrapBusy=true;if(btn)btn.disabled=true;
-    try{var text='';if(subs.length){var all=subText(0,1e9);var parts=[];for(var i=0;i<all.length;i+=9000)parts.push(all.slice(i,i+9000));var acc='';
-        for(var k=0;k<parts.length;k++){if(btn)btn.textContent='梗概中 '+(k+1)+'/'+parts.length;
-          acc=await ctx.ai.call('把下面这段影片字幕压缩成剧情梗概：只写发生了什么、人物和关系走到哪一步，'+(k===parts.length-1?'800':'500')+' 字以内，不评论不解读，直接输出梗概。'+(acc?('\n\n【此前的梗概】\n'+acc):'')+'\n\n【字幕】\n'+parts[k],{cfgId:sess.cfgId,maxTokens:1200});
-          if(!host||!F)return}
-        text=String(acc||'').trim().slice(0,1200)}
-      if(V&&!V.paused)V.pause();
-      F.done=true;saveFilm();try{ctx.sys.set(sysBlock(),{cfgId:sess.cfgId,data:{film:F.key,title:F.title}})}catch(e){}
-      var body='看完了。'+(text?('\n\n【整片梗概】\n'+text):'');
-      var t9='\n———— 以下是系统随消息附上的观影状态，不是对方说的话 ————\n【观影室】《'+F.title+'》看完了'+(F.dur?('（全长 '+fmt(F.dur)+'）'):'')+'。'+(text?'\n[说明] 上面消息正文里的整片梗概就是你们一起看过的全部内容，可以聊全片了；梗概里没有的细节不要编。':'\n[说明] 这部片没有字幕文件，梗概无从生成；你们一起看过的只有一路上的纸条，就着纸条聊，不要编剧情。');
-      var ok=await ctx.chat.send(body,{tail:t9});if(ok!==false){sess.count++;sess.lastAct=Date.now();paintChat()}
-      var bt=q('#ci-wrap');if(bt){bt.textContent='已看完';bt.classList.add('on')}
-    }catch(e){toast('梗概失败：'+String((e&&e.message)||e))}finally{wrapBusy=false;var b2=q('#ci-wrap');if(b2){b2.disabled=false;if(!(F&&F.done))b2.textContent='整片聊聊'}}
+  /* ── 1.14.0：看完了 —— 整片台词压成梗概给 TA，然后各写各的，都写完才揭晓 ── */
+  async function finish(){
+    if(!F||wrapBusy)return;if(rev){openReview();return}
+    if(!await ctx.ui.confirm('看完了吗？后面的台词也会给 TA，然后你们各写各的观后感，都写完再互相看。','看完了'))return;
+    if(!F||!await ensureThread())return;var key=F.key,b=q('#ci-done');wrapBusy=true;if(b){b.disabled=true;b.textContent='整理中'}
+    try{V.pause()}catch(e){}
+    var full='';try{if(subs.length){var all=subs.map(function(c){return c[2].replace(/\n/g,' ')}).join('\n');for(var i=0;i<all.length;i+=40000)full=await ctx.ai.call('下面是一部影片的字幕。写成剧情梗概：发生了什么、人物和关系怎样变化、结局如何，1000 字以内，只写台词里能确认的，不评论不解读，直接输出梗概。'+(full?'\n\n【前面的梗概】\n'+full:'')+'\n\n【字幕】\n'+all.slice(i,i+40000),{cfgId:sess.cfgId,maxTokens:2000})}}catch(e){full='';toast('整片梗概没做成，先用前情梗概')}
+    wrapBusy=false;if(!host||!F||F.key!==key||!sess)return;
+    rev={at:Date.now(),full:String(full||sum.text||'').trim().slice(0,1300),me:'',ta:'',taId:'',open:false};F.done=true;saveFilm();saveRev();if(b){b.disabled=false;b.textContent='观后感'}
+    setSys();openReview();askReview();
   }
-  /* ── 片库 ── */
+  function setSys(){try{ctx.sys.set(sysBlock(),{cfgId:sess.cfgId,data:{film:F.key,title:F.title}})}catch(e){}}
+  async function askReview(){
+    if(!rev||rev.ta||rvWait||pending||!await ensureThread())return;rvWait=true;lastT=false;paintReview();var nt=notesText(3000),ok=false;
+    try{ok=await ctx.chat.nudge({kind:'cinema',phase:'done',label:'看完了 · 各写各的观后感',content:'[观影室] 看完了，我们各写各的观后感。',tail:'\n———— 以下是系统附上的观影状态，不是对方说的话 ————\n【观影室】《'+F.title+'》看完了。'+(rev.full?'\n[整片梗概]\n'+rev.full:'\n（这部片没有梗概，不要编剧情。）')+(nt?'\n[你们边看边说的]\n'+nt:'')
+      +'\n[现在] 写下你自己的观后感。对方也在写，都写完才互相看，所以不用照顾对方会怎么想，也不用写给对方。写电影本身：故事、人物、讲法，哪里打动你，哪里你不买账。长短随你。\n如果有哪一刻的想法现在变了，可以在最后另起一行写：回看 时间｜现在怎么想（时间照抄上面方括号里的）。没有就不写。'})}catch(e){}
+    if(!ok){rvWait=false;paintReview();toast('TA 正忙，等一下再请 TA 写')}
+  }
+  function gotReview(am){
+    rvWait=false;var t=stripAi(am.content).split('\n').filter(function(l){var m=l.match(/^[-*·\s]*回看\s*\[?(\d+:\d{2}(?::\d{2})?)\]?\s*[｜|:：]\s*(.+)$/);if(!m)return true;var c=notes.filter(function(x){return !x.q&&fmt(x.sec)===m[1]}),x=c.filter(function(x){return x.ta})[0]||c[0];if(!x)return true;(x.later=x.later||[]).push({ta:1,at:Date.now(),text:m[2].trim()});return false}).join('\n').trim();
+    rev.ta=t||'（TA 这次没有写）';rev.taId=am.id;saveRev();saveNotes();paintReview()}
+  function openReview(){layer('观后感','Afterthoughts','<div id="ci-rv"></div>');paintReview()}
+  function paintReview(){
+    var b=q('#ci-rv');if(!b||!rev||!F)return;var an=esc(aiName(sess?sess.cfgId:F.cfgId)||'TA'),old=q('#ci-rvt'),h='';
+    if(rev.open)h=revHtml(rev,an);
+    else{
+      h='<p class="ci-hint">'+(rev.ta?an+' 写好了。':rvWait?an+' 正在写…':an+' 还没写。')+(rev.me?'你也写好了。':'你写你的，都写完再一起看。')+'</p>';
+      if(!rev.me)h+='<textarea class="ci-rt" id="ci-rvt" placeholder="这部片怎么样？">'+esc(rev.draft||'')+'</textarea>';
+      h+='<div class="ci-btns">'+(!rev.me?'<button class="ci-mini acc" id="ci-rv1">写好了</button>':'')+(rev.me&&rev.ta?'<button class="ci-mini acc" id="ci-rv2">一起揭晓</button>':'')+(!rev.me&&rev.ta?'<button class="ci-mini" id="ci-rv3">我不写了，看 TA 的</button>':'')+(!rev.ta&&!rvWait?'<button class="ci-mini" id="ci-rv4">请 '+an+' 写</button>':'')+'</div>'+(!rev.me?'<p class="ci-hint">写好后就不改了，以后有新想法可以在观影记录里往后加。</p>':'')}
+    if(old&&!rev.me&&!rev.open&&document.activeElement===old){var hd=b.querySelector('.ci-hint'),bt=b.querySelector('.ci-btns'),d=document.createElement('div');rev.draft=old.value;d.innerHTML=h;hd.innerHTML=d.querySelector('.ci-hint').innerHTML;bt.replaceWith(d.querySelector('.ci-btns'))}else b.innerHTML=h;/* 正在打字时不动输入框 */
+    var on=function(i,f){var e=q(i);if(e)e.addEventListener('click',f)},ta=q('#ci-rvt');
+    if(ta&&!ta._on){ta._on=1;ta.addEventListener('input',function(){rev.draft=ta.value;clearTimeout(rvT);rvT=setTimeout(saveRev,500)})}
+    on('#ci-rv1',function(){var v=q('#ci-rvt').value.trim();if(!v){toast('先写点什么');return}rev.me=v.slice(0,4000);delete rev.draft;saveRev();paintReview()});
+    on('#ci-rv2',function(){reveal(true)});on('#ci-rv3',function(){reveal(false)});on('#ci-rv4',askReview);
+  }
+  async function reveal(send){
+    if(!rev||rev.open||pending)return;lastT=false;rev.open=true;saveRev();setSys();paintReview();paintChat(true);if(!send||!await ensureThread())return;
+    try{await ctx.chat.send('我的观后感：\n'+rev.me,{tail:'\n———— 以下是系统附上的说明，不是对方说的话 ————\n【观影室】你们各自写完了，现在互相揭晓。你写的时候没看过对方这篇，对方也刚看到你那篇。同意、不同意、有没有哪里让你改主意，照实说；没有变化也直说。'})}catch(e){toast('没发出去：'+((e&&e.message)||e))}
+  }
+  function revHtml(v,an){var one=function(n,t,c){return t?'<div class="ci-n '+c+'"><div class="h"><b>'+n+'</b></div><p>'+esc(t)+'</p></div>':''};return one('我',v.me,'')+one(an,v.ta,'ta')}
+  function layer(t,sub,h){closeLay();var ci=q('.ci'),l=document.createElement('div');l.className='ci-lay';l.innerHTML='<div class="ci-lh"><b>'+esc(t)+'<small>'+esc(sub)+'</small></b><button class="ci-mini" id="ci-lay-x">关闭</button></div><div class="ci-lb">'+h+'</div>';ci.appendChild(l);l.querySelector('#ci-lay-x').addEventListener('click',closeLay);return l}
+  /* ── 观影记录：按片子的时间排，旧的不改，只能往后加「后来想的」 ── */
+  async function openRecord(f){
+    var ns=(await ctx.storage.get('notes_'+f.key))||[],v=await ctx.storage.get('rev_'+f.key),an=esc(aiName(f.cfgId)||'TA');if(!host)return;
+    var L=ns.slice().sort(function(a,b){return a.sec-b.sec||a.at-b.at});
+    var row=function(x,i){if(x.q)return '<div class="ci-n q">'+fmt(x.sec)+'　'+an+' 安静地看着</div>';return '<div class="ci-n'+(x.ta?' ta':'')+'"><div class="h"><span>'+fmt(x.sec)+'</span><b>'+(x.ta?an:'我')+'</b><button data-i="'+i+'">后来想…</button></div>'+(x.img?'<img src="'+esc(x.img)+'" alt="">':'')+'<p>'+esc(x.text)+'</p>'+(x.later||[]).map(function(y){return '<div class="lt">'+(y.ta?an:'我')+'后来：'+esc(y.text)+'</div>'}).join('')+'</div>'};
+    var wait=f.done&&(!v||!v.open);
+    var l=layer(f.title,'Our film log','<p class="ci-hint">和 '+an+' · '+new Date(f.updated).toLocaleDateString('zh-CN')+(f.done?' · 看完了':f.pc?' · 看到 '+fmt(f.sec):'')+'</p><div class="ci-btns"><button class="ci-mini acc" id="ci-go">'+(f.pc?(f.done?'再看一遍':'接着看'):'再看一遍')+'</button>'+(f.done?'<button class="ci-mini" id="ci-rgo">'+(wait?'写观后感':'接着聊')+'</button>':'')+'</div>'
+      +(v&&v.open?'<div class="ci-lab" style="margin-top:22px">看完以后</div>'+revHtml(v,an):'')+'<div class="ci-lab" style="margin-top:22px">边看边说</div>'+(L.length?L.map(row).join(''):'<div class="ci-empty">这次没有留下带时间的话。</div>'));
+    l.querySelector('#ci-go').addEventListener('click',function(){closeLay();if(f.pc){startClock(f,f.done?0:f.sec);return}pend={file:null,key:f.key,title:f.title,size:f.size,rec:f,sub:SUBS[f.key]||null};paintPending();try{q('#ci-pend').scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}});
+    var g=l.querySelector('#ci-rgo');if(g)g.addEventListener('click',async function(){closeLay();if(await startClock(f,f.dur)&&wait){if(rev)openReview();else finish()}});
+    l.querySelectorAll('.ci-n button').forEach(function(b){b.addEventListener('click',function(){var n=b.closest('.ci-n');if(n.querySelector('.ci-row'))return;var d=document.createElement('div');d.className='ci-row';d.style.marginTop='8px';d.innerHTML='<input maxlength="500" placeholder="现在怎么想？"><button class="ci-mini acc">加上</button>';n.appendChild(d);d.querySelector('input').focus();
+      d.querySelector('button').addEventListener('click',async function(){var t=d.querySelector('input').value.trim(),x=L[+b.dataset.i];if(!t)return;(x.later=x.later||[]).push({at:Date.now(),text:t});await ctx.storage.set('notes_'+f.key,ns);var e=document.createElement('div');e.className='lt';e.textContent='我后来：'+t;d.replaceWith(e)})})});
+  }
+  /* ── 电脑上放：一个只会走时间的「播放器」，接口照 <video>，其余功能不用分两套 ── */
+  function mkClock(dur,sec){
+    var base=Math.max(0,sec||0),at=0,rate=1,iv=null,fs9={},max=dur?dur+1800:21600;
+    var fire=function(n){(fs9[n]||[]).forEach(function(f){f()})};
+    var c={videoWidth:0,videoHeight:0,readyState:4,error:null,ended:false,addEventListener:function(n,f){(fs9[n]=fs9[n]||[]).push(f)},removeAttribute:function(){},load:function(){},
+      play:function(){if(!at){at=Date.now();clearInterval(iv);iv=setInterval(function(){if(c.currentTime>=max)c.pause();else fire('timeupdate')},500);fire('play')}return Promise.resolve()},
+      pause:function(){if(at){base=c.currentTime;at=0;clearInterval(iv);fire('pause')}}};
+    Object.defineProperty(c,'currentTime',{get:function(){return Math.min(max,at?base+(Date.now()-at)/1000*rate:base)},set:function(v){base=Math.max(0,Number(v)||0);if(at)at=Date.now();fire('timeupdate')}});
+    Object.defineProperty(c,'duration',{get:function(){return dur||0}});Object.defineProperty(c,'paused',{get:function(){return !at}});
+    Object.defineProperty(c,'playbackRate',{get:function(){return rate},set:function(v){base=c.currentTime;if(at)at=Date.now();rate=Number(v)||1}});return c}
+  async function startClock(rec,sec){
+    if(!aiId&&!rec){toast('先选一位 TA');return false}if(rec&&rec.cfgId&&aiList.some(function(a){return a.id===rec.cfgId}))aiId=rec.cfgId;
+    var p=pend;pend=null;if(!rec&&!p)return false;
+    var sb=rec?(SUBS[rec.key]||await ctx.storage.get('sub_'+rec.key)):p.sub;
+    F={key:rec?rec.key:p.key,title:rec?rec.title:p.title,name:rec?rec.name:((sb&&sb.name)||p.title),size:rec?rec.size:0,dur:sb&&sb.cues.length?Math.ceil(sb.cues[sb.cues.length-1][1]):((rec&&rec.dur)||0),sec:sec||0,pc:rec?!!rec.pc:true,done:!!(rec&&rec.done),file:null,url:'',seekOk:true};
+    subs=sb?sb.cues:[];subName=sb?sb.name:'';if(sb&&F.pc&&!rec)try{await ctx.storage.set('sub_'+F.key,sb)}catch(e){}
+    return enterFilm();
+  }
+  function openAlign(){
+    var c=V.currentTime,from=c-60,to=c+60;
+    var l=layer('对时间','Sync','<p class="ci-hint">填电脑播放器上的时间：</p><div class="ci-row"><input id="ci-at" placeholder="比如 1:02:30" autocomplete="off"><button class="ci-mini acc" id="ci-ab">对上</button></div>'+(subs.length?'<p class="ci-hint">或者点刚听到的那句：</p><div class="ci-btns" style="margin:0"><button class="ci-mini" id="ci-al">更早</button></div><div id="ci-cues"></div><div class="ci-btns"><button class="ci-mini" id="ci-ar">更晚</button></div>':''));
+    var go=function(sec){V.currentTime=sec;V.play();closeLay();toast('对上了：'+fmt(sec))};
+    var paint=function(){var b=l.querySelector('#ci-cues');if(!b)return;var L=subs.filter(function(x){return x[0]>=from&&x[0]<=to});b.innerHTML=L.length?L.map(function(x){return '<button class="ci-cue'+(x[0]<=c&&c<x[1]?' now':'')+'" data-s="'+x[0]+'"><i>'+fmt(x[0])+'</i><span>'+esc(x[2])+'</span></button>'}).join(''):'<div class="ci-empty">这一段没有台词</div>'};paint();
+    l.addEventListener('click',function(ev){var x=ev.target.closest('.ci-cue');if(x)go(Number(x.dataset.s));else if(ev.target.id==='ci-al'){from-=120;paint()}else if(ev.target.id==='ci-ar'){to+=120;paint()}
+      else if(ev.target.id==='ci-ab'){var n=(l.querySelector('#ci-at').value.match(/\d+/g)||[]).map(Number);if(!n.length||n.length>3||n.slice(1).some(function(k){return k>59})){toast('写成 1:02:30 或 25:10 这样');return}go(n.length===1?n[0]*60:n.reduce(function(a,k){return a*60+k},0))}});
+    var nw=l.querySelector('.now');if(nw){var lb=l.querySelector('.ci-lb');lb.scrollTop+=nw.getBoundingClientRect().top-lb.getBoundingClientRect().top-lb.clientHeight/2}/* 不用 scrollIntoView：它会把整页一起顶上去 */
+  }
   function aiName(id){var a=aiList.filter(function(x){return x.id===id})[0];return a?a.name:''}
   function pickAi(){var cur=ctx.chat.current();var has=function(id){return !!id&&aiList.some(function(a){return a.id===id})};
     if(has(aiId))return;if(cur&&!cur.isGroup&&has(cur.id)){aiId=cur.id;return}
@@ -300,9 +392,9 @@
     if(has(S.lastAi)){aiId=S.lastAi;return}aiId=aiList[0]?aiList[0].id:''}
   function filmCard(f){
     return '<div class="ci-card go" data-key="'+esc(f.key)+'"><div class="ci-tile"><b>'+(f.done?'END':'▶')+'</b><small>'+(f.done?'seen':'watched')+'</small></div>'
-      +'<div class="ci-cm"><div class="ci-ct">'+esc(f.title)+'</div><div class="ci-cs">'+(f.done?'已看完':'看过')+(f.dur?(' · 全长 '+fmt(f.dur)):'')+(f.cfgId?(' · 和 '+esc(aiName(f.cfgId)||'TA')+' 一起'):'')+'</div>'
-      +'<div class="ci-meta">'+(f.subName?('<span class="ci-pill">字幕 '+esc(short(f.subName,18))+'</span>'):'<span class="ci-pill">无字幕</span>')+'<span>'+esc(short(f.name||'',30))+'</span></div>'
-      +'<div class="ci-cs dim">视频不入库、不记进度：点开后重选这个文件即从头再看</div></div><span class="ci-x" data-del="'+esc(f.key)+'" title="删除记录">×</span></div>';
+      +'<div class="ci-cm"><div class="ci-ct">'+esc(f.title)+'</div><div class="ci-cs">'+(f.done?'已看完':f.pc?'看到 '+fmt(f.sec):'看过')+(f.dur?(' · 全长 '+fmt(f.dur)):'')+(f.cfgId?(' · 和 '+esc(aiName(f.cfgId)||'TA')+' 一起'):'')+'</div>'
+      +'<div class="ci-meta">'+(f.subName?('<span class="ci-pill">字幕 '+esc(short(f.subName,18))+'</span>'):'<span class="ci-pill">无字幕</span>')+(f.pc?'<span>电脑上放</span>':'<span>'+esc(short(f.name||'',30))+'</span>')+'</div>'
+      +'</div><span class="ci-x" data-del="'+esc(f.key)+'" title="删除记录">×</span></div>';
   }
   async function paintLib(){
     if(!host)return;host.innerHTML='<div class="ci"><div class="ci-lib"><div class="ci-empty">读取片库…</div></div></div>';
@@ -314,28 +406,26 @@
     host.innerHTML='<div class="ci"><div class="ci-lib">'
       +'<div class="ci-top"><button class="ci-mini" id="ci-close">← 关闭</button><div class="ci-tt">观影室<small>Cinema</small></div></div>'
       +'<div class="ci-who"><div class="f-group"><label>和谁一起看</label><div class="sel"><select id="ci-ai">'+(aiList.length?aiList.map(function(a){return '<option value="'+esc(a.id)+'"'+(a.id===aiId?' selected':'')+'>'+esc(a.name)+'</option>'}).join(''):'<option value="">还没有 1对1 对话</option>')+'</select></div></div>'
-      +'<button class="ci-pick" id="ci-pick"><svg viewBox="0 0 24 24" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10 9.5v5l4.2-2.5z"/></svg>选一部片</button>'
-      +'<input type="file" id="ci-file" accept="video/*" style="display:none"><input type="file" id="ci-sub" accept=".srt,.vtt,text/vtt,text/plain" style="display:none"></div>'
+      +'</div><div class="ci-btns" style="margin:12px 0 0"><button class="ci-pick" id="ci-pc" style="flex:1;justify-content:center">电脑上放</button><button class="ci-pick" id="ci-pick" style="flex:1;justify-content:center;background:none;border-color:var(--line);color:var(--tx2)">手机里的视频</button>'
+      +'<input type="file" id="ci-file" accept="video/*" style="display:none"><input type="file" id="ci-sub" style="display:none"></div>'
       +'<div id="ci-pend"></div>'
-      +'<div class="ci-lab">观影历史</div><div id="ci-films">'+(films.length?films.map(filmCard).join(''):'<div class="ci-empty">还没有一起看过的片。选一段手机里的视频开始。</div>')+'</div>'
-      +'<div class="ci-empty" style="padding:8px 4px 0;font-size:0.68rem;color:var(--tx3)">视频与字幕都不入库，也不记进度，只记片名与文件名；历史里的片点开后重选同一个文件即从头再看 · 聊天落在 TA 的「观影室 · 片名」频道里 · 在线平台与 DRM 内容不支持</div>'
+      +'<div class="ci-lab">观影历史</div><div id="ci-films">'+(films.length?films.map(filmCard).join(''):'<div class="ci-empty">还没有一起看过的片。</div>')+'</div>'
+      +'<div class="ci-empty" style="padding:8px 4px 0;font-size:0.68rem;color:var(--tx3)">聊天在 TA 的「观影室 · 片名」频道里 · 视频文件不会存进来</div>'
       +'</div></div>';
     q('#ci-close').addEventListener('click',function(){ctx.ui.close()});
     var sel=q('#ci-ai');if(sel)sel.addEventListener('change',function(){aiId=sel.value;if(pend)paintPending()});
     var fi=q('#ci-file');q('#ci-pick').addEventListener('click',function(){pend=null;var b=q('#ci-pend');if(b)b.innerHTML='';fi.click()});
+    q('#ci-pc').addEventListener('click',function(){pend={pc:true,file:null,key:'pc_'+Date.now().toString(36),title:'',size:0,rec:null,sub:null};paintPending()});
     fi.addEventListener('change',function(){var f=fi.files&&fi.files[0];fi.value='';if(f)pickFilm(f)});
     q('#ci-sub').addEventListener('change',function(){var inp=q('#ci-sub');var f=inp&&inp.files&&inp.files[0];if(inp)inp.value='';if(f)loadSubFile(f)});
     Array.prototype.forEach.call(host.querySelectorAll('.ci-card.go'),function(r){r.addEventListener('click',function(ev){var x=ev.target.closest('.ci-x');if(x){delFilm(x.getAttribute('data-del'));return}var key=r.getAttribute('data-key');var rec=films.filter(function(f){return f.key===key})[0];if(!rec)return;
-      if(rec.cfgId&&aiList.some(function(a){return a.id===rec.cfgId})){aiId=rec.cfgId;var s2=q('#ci-ai');if(s2)s2.value=aiId}
-      /* 1.4.0：先出待开始卡，卡上的按钮才弹文件选择器——此前点记录直接弹选择器，像是打不开 */
-      pend={file:null,key:rec.key,title:rec.title,size:rec.size,rec:rec,sub:SUBS[rec.key]||null};paintPending();
-      var pb=q('#ci-pend');if(pb){try{pb.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}}})});
+      openRecord(rec)})});
     if(pend)paintPending();
   }
   async function delFilm(key){var rec=films.filter(function(f){return f.key===key})[0];
     if(!await ctx.ui.confirm('删除这部片的观影记录？'+((rec&&rec.threadId)?('它的「观影室 · '+short(rec.title||'',16)+'」频道和里面的聊天会一起删除。'):'')+'此操作不可恢复。','删除'))return;
     if(rec&&rec.threadId){try{await ctx.chat.deleteThread(rec.threadId)}catch(e){}}
-    for(var i=0,ks=['film_','sum_','sub_','notes_'];i<ks.length;i++){try{await ctx.storage.remove(ks[i]+key)}catch(e){}}delete SUBS[key];if(pend&&pend.key===key)pend=null;paintLib()}
+    for(var i=0,ks=['film_','sum_','sub_','notes_','rev_'];i<ks.length;i++){try{await ctx.storage.remove(ks[i]+key)}catch(e){}}delete SUBS[key];if(pend&&pend.key===key)pend=null;paintLib()}
   async function pickFilm(file){var base=keyOf(file),key,rec=null;/* 1.12.0：「选一部片」一律新开一条记录与频道（key 带时间后缀，同一部片可以有多条记录，各自一条频道）；只有从观影历史点那条记录再看，才接着原来的记录与频道 */
     if(pend&&pend.rec&&!pend.file){var rk=String(pend.rec.key||'');
       if(rk===base||rk.indexOf(base+'_')===0){key=rk;rec=pend.rec}
@@ -345,6 +435,13 @@
   function paintPending(){
     var box=q('#ci-pend');if(!box||!pend)return;var rec=pend.rec,f=pend.file;
     var szMb=(pend.size/1048576).toFixed(1);
+    if(pend.pc){
+      box.innerHTML='<div class="ci-lab">待开始</div><div class="ci-card"><div class="ci-tile"><b>NEW</b><small>film</small></div><div class="ci-cm"><input class="ci-ti" id="ci-title" maxlength="60" value="'+esc(pend.title)+'" placeholder="片名"><div class="ci-cs">片子在电脑上放，手机跟着计时 · 和 <i>'+esc(aiName(aiId)||'TA')+'</i> 一起看</div>'
+        +'<div class="ci-cs" style="margin-top:6px">'+(pend.sub?'字幕：'+esc(short(pend.sub.name,30))+' · '+pend.sub.cues.length+' 条':'还没有字幕文件（.srt / .vtt / .ass）。没有字幕，TA 只看得到你拍的照片。')+'</div>'
+        +'<div class="ci-btns"><button class="ci-mini'+(pend.sub?'':' acc')+'" id="ci-pick-sub">'+(pend.sub?'换字幕文件':'选字幕文件')+'</button><button class="ci-mini'+(pend.sub?' acc':'')+'" id="ci-start">'+(pend.sub?'开始':'没有字幕，直接开始')+'</button><button class="ci-mini" id="ci-cancel">取消</button></div></div></div>';
+      q('#ci-title').addEventListener('input',function(ev){pend.title=ev.target.value.trim().slice(0,60)});
+      q('#ci-pick-sub').addEventListener('click',function(){q('#ci-sub').click()});q('#ci-cancel').addEventListener('click',function(){pend=null;box.innerHTML=''});
+      q('#ci-start').addEventListener('click',function(){if(!pend.title){toast('先写上片名');q('#ci-title').focus();return}startClock(null,0)});return}
     if(!f){/* 只有记录、还没重选文件：先把上次的情况摆出来，按钮才弹选择器 */
       box.innerHTML='<div class="ci-lab">待开始</div><div class="ci-card"><div class="ci-tile"><b>'+(rec&&rec.done?'END':'▶')+'</b><small>'+(rec&&rec.done?'seen':'again')+'</small></div>'
         +'<div class="ci-cm"><div class="ci-ct">'+esc(pend.title)+'</div><div class="ci-cs">'+esc(short(rec.name||'',40))+' · '+szMb+' MB · 和 <i>'+esc(aiName(aiId)||'TA')+'</i> 一起看<br>'+(rec.done?'上次已看完，':'')+'重选文件后从头再看（不记进度）</div>'
@@ -357,7 +454,7 @@
     }
     box.innerHTML='<div class="ci-lab">待开始</div><div class="ci-card"><div class="ci-tile"><b>NEW</b><small>film</small></div>'
       +'<div class="ci-cm"><input class="ci-ti" id="ci-title" maxlength="60" value="'+esc(pend.title)+'" placeholder="片名"><div class="ci-cs">'+esc(short(f.name,40))+' · '+szMb+' MB · 和 <i>'+esc(aiName(aiId)||'TA')+'</i> 一起看</div>'
-      +'<div class="ci-cs" style="margin-top:6px">'+(pend.sub?('字幕：'+esc(short(pend.sub.name,30))+' · '+pend.sub.cues.length+' 条'):((rec&&rec.subName)?('上次用的字幕：'+esc(short(rec.subName,30))+'（字幕不入库，再选一次）'):'还没有字幕文件（.srt / .vtt）'))+'</div>'
+      +'<div class="ci-cs" style="margin-top:6px">'+(pend.sub?('字幕：'+esc(short(pend.sub.name,30))+' · '+pend.sub.cues.length+' 条'):((rec&&rec.subName)?('上次用的字幕：'+esc(short(rec.subName,30))+'（字幕不入库，再选一次）'):'还没有字幕文件（.srt / .vtt / .ass）'))+'</div>'
       +'<div class="ci-btns"><button class="ci-mini" id="ci-pick-sub">'+(pend.sub?'换字幕文件':'选字幕文件')+'</button><button class="ci-mini acc" id="ci-start">'+(pend.sub?'开始':'没有字幕，直接开始')+'</button><button class="ci-mini" id="ci-cancel">取消</button></div></div></div>';
     q('#ci-title').addEventListener('input',function(ev){pend.title=String(ev.target.value||'').trim().slice(0,60)||titleOf(pend.file.name)});
     q('#ci-pick-sub').addEventListener('click',function(){q('#ci-sub').click()});
@@ -365,7 +462,7 @@
     q('#ci-cancel').addEventListener('click',function(){pend=null;box.innerHTML=''});
   }
   async function loadSubFile(file){
-    if(!pend||!pend.file){toast('先选好视频文件，再选字幕');return}try{var buf=await file.arrayBuffer();var cues=parseSubs(decode(buf));if(!cues.length){toast('没读到字幕（认 .srt / .vtt 的时间轴格式）');return}pend.sub={name:file.name,cues:cues};SUBS[pend.key]=pend.sub;toast('字幕 '+cues.length+' 条（只进内存，不入库）');paintPending()}catch(e){toast('字幕读取失败')}
+    if(!pend||(!pend.file&&!pend.pc)){toast('先选好视频文件，再选字幕');return}try{var buf=await file.arrayBuffer();var cues=parseSubs(decode(buf));if(!cues.length){toast('没读到字幕（认 .srt / .vtt / .ass）');return}pend.sub={name:file.name,cues:cues};if(pend.pc&&!pend.title)pend.title=short(titleOf(file.name).replace(/\s+(chs|cht|chi|zh|eng?|sc|tc|简体|繁体|中英|双语)$/i,''),60);SUBS[pend.key]=pend.sub;toast('读到字幕 '+cues.length+' 条');paintPending()}catch(e){toast('字幕读取失败')}
   }
   /* ── 视频读取：先探「能不能从文件中间读」，不行就顺序整个读进内存（不 slice、不 seek）再喂播放器；行就直挂 ──
      安卓浏览器 / WebView 从系统选择器拿到的 content:// 文件，在有些机器上不支持随机读：顺序播放没事，续播 / 拖进度条 / «10 10» 一 seek 播放器就报错，分块 slice 读也报 NotReadableError（「新片能放、看过的不能放、删掉记录就能放」就是这个）。 */
@@ -392,13 +489,16 @@
     if(!pend||!pend.file||!aiId){toast(!aiId?'先选一位 TA':'先选一部片');return}
     var p=pend;pend=null;
     F={key:p.key,title:p.title,name:p.file.name,size:p.size,dur:(p.rec&&p.rec.dur)||0,sec:0,done:!!(p.rec&&p.rec.done),file:p.file,url:URL.createObjectURL(p.file),seekOk:undefined};/* 1.5.0：不续播，每次从头；1.11.0：seekOk 开播后才探 */
-    subs=p.sub?p.sub.cues:[];subName=p.sub?p.sub.name:'';held='';chatIds='';
+    subs=p.sub?p.sub.cues:[];subName=p.sub?p.sub.name:'';return enterFilm();
+  }
+  async function enterFilm(){
+    held='';chatIds='';rvWait=false;notes=(await ctx.storage.get('notes_'+F.key))||[];rev=(await ctx.storage.get('rev_'+F.key))||null;
     sum={text:'',upTo:0};try{var sv=await ctx.storage.get('sum_'+F.key);if(sv&&typeof sv==='object')sum={text:String(sv.text||''),upTo:Number(sv.upTo)||0}}catch(e){}
-    if(!host||!F)return;
+    if(!host||!F)return false;
     paintPlayer();
-    if(!await startSession()){leaveFilm();if(host)paintLib();return}
+    if(!await startSession()){leaveFilm();if(host)paintLib();return false}
     var cb=q('#ci-cam');if(!canSee()){if(cb)cb.disabled=true;toast('这位 TA 的 API 不识图：看不到画面，只按字幕和进度陪看')}
-    paintChat(true);try{if(ctx.chat.busy(sess.cfgId))pendOn()}catch(e){}
+    paintChat(true);try{if(ctx.chat.busy(sess.cfgId))pendOn()}catch(e){}return true;
   }
   /* ── 全屏（只在网页形态）：舞台整块交给 Fullscreen API，方向经 screen.orientation.lock；浏览器不放行时退回固定层 ── */
   function fsEl(){return document.fullscreenElement||document.webkitFullscreenElement||null}
@@ -422,27 +522,28 @@
     var ai=aiList.filter(function(a){return a.id===aiId})[0];var an=ai?ai.name:'';
     var av='';try{var _a9=ctx.chat.avatars?ctx.chat.avatars(aiId):'';av=(typeof _a9==='string')?_a9:((_a9&&(_a9.ai||_a9.friend||_a9.url||_a9.src))||'');if(!/^(data:|blob:|https?:)/.test(String(av)))av=''}catch(e){}
     host.innerHTML='<div class="ci">'
-      +'<div class="ci-stage"><video playsinline webkit-playsinline preload="metadata" poster="data:image/gif;base64,R0lGODlhAQABAAAAACw="></video><div class="ci-cc"'+(S.cc?'':' hidden')+'></div><div class="ci-dm"></div>'
+      +'<div class="ci-stage'+(F.file?'':' clk ready')+'">'+(F.file?'<video playsinline webkit-playsinline preload="metadata" poster="data:image/gif;base64,R0lGODlhAQABAAAAACw="></video>':'<input type="file" id="ci-shot" accept="image/*" capture="environment" style="display:none">')+'<div class="ci-cc"'+(S.cc?'':' hidden')+'></div><div class="ci-dm"></div>'
       +'<div class="ci-vfail"><span id="ci-vmsg"></span><small id="ci-vdet"></small><div class="ci-btns"><button class="ci-mini" id="ci-repick">重选文件</button></div></div><div class="ci-vbusy"></div>'
       +'<div class="ci-ui"><div class="ci-utop"><button class="ci-fb ic" id="ci-back" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div class="ci-ut">'+esc(F.title)+'</div><button class="ci-fb ic" id="ci-gear" aria-label="设置">⋯</button></div>'
       +'<div class="ci-umid" id="ci-pp">'+IC.play+'</div>'
       +'<div class="ci-ubot"><div class="ci-frow"><span class="ci-ftime" id="ci-cur">'+fmt(F.sec||0)+'</span><div class="ci-bar" id="ci-prog"><i><b></b><s></s></i></div><span class="ci-ftime" id="ci-dur">'+(F.dur?fmt(F.dur):'--:--')+'</span></div>'
       +'<div class="ci-frow ci-fctl"><button class="ci-fb ic pp fso" id="ci-pp2" aria-label="播放 / 暂停">'+IC.play+'</button><button class="ci-fb" id="ci-b10">«10</button><button class="ci-fb" id="ci-f10">10»</button><button class="ci-fb ic dmb'+(S.dm?' on':'')+'" id="ci-dmb" aria-label="弹幕">'+IC.dm+'</button>'
-      +''
+      +(F.file?'':'<button class="ci-fb" id="ci-sync">对时间</button>')
       +'<span class="sp"></span><button class="ci-fb ic rg'+(S.rate!==1?' on':'')+'" id="ci-rate" aria-label="倍速">'+IC.rate+'</button><button class="ci-fb ic rg'+(S.cc?' on':'')+'" id="ci-ccb" title="舞台字幕">'+IC.cc+'</button>'+(FS_OK?('<button class="ci-fb ic rg fso" id="ci-rot" title="转屏">'+IC.rot+'</button><button class="ci-fb ic rg" id="ci-full" title="全屏">'+IC.fs+'</button>'):'')+'</div>'
       +(FS_OK?'<div class="ci-frow fso ci-fin"><span class="ci-fchip"><img alt=""></span><button class="ci-fb ic" id="ci-fcam" title="留影">'+IC.cam+'</button><input id="ci-fin" placeholder="边看边说给 TA…" autocomplete="off"><button class="ci-fb" id="ci-fsend">寄出</button></div>':'')+'</div></div></div>'
-      +'<div class="ci-strip"><span class="ci-sav">'+(av?('<img src="'+esc(av)+'" alt="">'):esc((an||'?').charAt(0)))+'</span><span class="ci-stx">与 '+esc(an||'TA')+' 一起看</span><span class="ci-stm" id="ci-stm">0:00 / '+(F.dur?fmt(F.dur):'--:--')+'</span><span class="ci-sn" id="ci-sn">0 条</span></div>'
+      +'<div class="ci-strip"><span class="ci-sav">'+(av?('<img src="'+esc(av)+'" alt="">'):esc((an||'?').charAt(0)))+'</span><span class="ci-stx">与 '+esc(an||'TA')+' 一起看</span><span class="ci-stm" id="ci-stm">0:00 / '+(F.dur?fmt(F.dur):'--:--')+'</span><span class="ci-sn" id="ci-sn" hidden></span><button class="ci-mini" id="ci-done">'+(rev?'观后感':'看完了')+'</button></div>'
       +'<div class="ci-chat"></div>'
       +'<div class="cv-input glass ci-in"><span class="ci-chip"><img alt=""><span id="ci-chip-x">×</span></span><button class="cv-mini" id="ci-cam" title="留影：夹住这一帧随下一句发出">'+IC.cam+'</button><textarea class="ci-ta" rows="1" placeholder="边看边说给 TA…"></textarea><button class="send-btn" id="ci-send" aria-label="寄出">'+IC.send+'</button></div>'
       +'</div>';
     var ci=q('.ci');ci.style.setProperty('--ci-mh',STAGE[S.stage]||STAGE.m);
-    V=q('video');attachStart();
+    if(F.file){V=q('video');attachStart()}else{V=mkClock(F.dur,F.sec);V.playbackRate=S.rate||1;q('#ci-sync').addEventListener('click',function(ev){ev.stopPropagation();openAlign()});q('#ci-shot').addEventListener('change',function(ev){var f=ev.target.files&&ev.target.files[0];ev.target.value='';if(f)shot(f)})}
+    q('#ci-done').addEventListener('click',finish);
     var stage=q('.ci-stage'),cc=q('.ci-cc'),bar=q('#ci-prog'),curEl=q('#ci-cur'),durEl=q('#ci-dur');
     function paintTime(){if(!V)return;var d=V.duration||F.dur||0,c=V.currentTime||0;var p=d?Math.min(100,c/d*100):0;if(bar){bar.querySelector('b').style.width=p+'%';bar.querySelector('s').style.left=p+'%'}if(curEl)curEl.textContent=fmt(c);if(d&&durEl)durEl.textContent=fmt(d);var stm=q('#ci-stm');if(stm)stm.textContent=fmt(c)+' / '+(d?fmt(d):'--:--');var cue=cueAt(c);if(cc)cc.textContent=cue?cue[2]:'';var ic=V.paused?IC.play:IC.pause;var pp=q('#ci-pp');if(pp)pp.innerHTML=ic;var pp2=q('#ci-pp2');if(pp2)pp2.innerHTML=ic}
     V.addEventListener('loadedmetadata',function(){if(!V||!F)return;clearTimeout(wdT);setBusy('');clearFail();var st9=q('.ci-stage');if(st9)st9.classList.add('ready');if(V.videoWidth&&V.videoHeight){var ar=Math.max(0.3,Math.min(3.2,V.videoWidth/V.videoHeight));var c2=q('.ci');if(c2)c2.style.setProperty('--ci-ar',String(Math.round(ar*10000)/10000))}if(isFinite(V.duration)&&V.duration){F.dur=Math.floor(V.duration)}paintTime();showUi();saveFilm();probeLazy()});/* 1.5.0：不续播；1.11.0：元数据读出后才探能否随机读 */
-    V.addEventListener('timeupdate',function(){if(!V||!F)return;paintTime();updSum()});/* 1.5.0：不记进度 */
+    V.addEventListener('timeupdate',function(){if(!V||!F)return;paintTime();updSum();if(!F.file){var cs=Math.floor(V.currentTime/15);if(cs!==lastSaved){lastSaved=cs;saveFilm()}}});/* 1.5.0：不记进度 */
     V.addEventListener('play',function(){paintTime();showUi();if(sess)sess.lastAct=Date.now()});
-    V.addEventListener('pause',function(){paintTime();showUi()});
+    V.addEventListener('pause',function(){paintTime();showUi();if(F&&!F.file)saveFilm()});
     V.addEventListener('ended',function(){paintTime();showUi()});
     V.addEventListener('error',function(){loadFail('error')});
     q('#ci-repick').addEventListener('click',async function(ev){ev.stopPropagation();var rec=filmRec();await leaveFilm();if(!host)return;await paintLib();var r2=films.filter(function(f){return f.key===rec.key})[0];pend={file:null,key:rec.key,title:rec.title,size:rec.size,rec:r2||rec,sub:SUBS[rec.key]||null};paintPending();var fi=q('#ci-file');if(fi)fi.click()});
@@ -472,7 +573,7 @@
     q('#ci-cam').addEventListener('click',function(){if(held)unsnap();else snap()});
     q('#ci-chip-x').addEventListener('click',function(ev){ev.stopPropagation();unsnap()});
     var ta=q('.ci-ta');ta.addEventListener('input',function(){ta.style.height='';ta.style.height=Math.min(110,ta.scrollHeight)+'px';if(sess)sess.lastAct=Date.now()});
-    paintChip();showUi();
+    paintChip();showUi();paintTime();
   }
   function closeLay(){var l=q('.ci-lay');if(l)l.remove()}
   function openSettings(){
@@ -486,7 +587,7 @@
       });
       h+='</div>';
     });
-    h+='<div class="ci-empty" style="padding:12px 4px;font-size:0.68rem">'+(F?('本片证据：'+evidence(false)+(subName?(' · '+esc(short(subName,30))):'')+(F.seekOk===false?' · 这台机器读不了文件中间，只能顺着放':'')+'<br>'):'')+'视频与字幕不入库；设置随备份走。</div></div>';
+    h+='<div class="ci-empty" style="padding:12px 4px;font-size:0.68rem">'+(F?('本片证据：'+evidence(false)+(subName?(' · '+esc(short(subName,30))):'')+(F.seekOk===false?' · 这台机器读不了文件中间，只能顺着放':'')+'<br>'):'')+'视频文件不会存进来。</div></div>';
     lay.innerHTML=h;ci.appendChild(lay);
     lay.querySelector('#ci-lay-x').addEventListener('click',closeLay);
     Array.prototype.forEach.call(lay.querySelectorAll('select[data-k]'),function(sel){sel.addEventListener('change',function(){apply(sel.getAttribute('data-k'),sel.value)})});
@@ -498,15 +599,15 @@
       else if(k==='stage'){var c4=q('.ci');if(c4)c4.style.setProperty('--ci-mh',STAGE[S.stage]||STAGE.m)}
       else if(k==='nudge'&&sess)sess.lastAct=Date.now()}
   }
-  async function leaveFilm(){clearTimeout(saveT);clearTimeout(wdT);clearTimeout(uiT);clearInterval(pendT);pending=false;typ=null;if(F){try{await ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}if(sess)await endSession();releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};lastSaved=-1;wrapBusy=false;held='';chatIds=''}
+  async function leaveFilm(){if(V&&!F.file)V.pause();clearTimeout(rvT);saveRev();clearTimeout(saveT);clearTimeout(wdT);clearTimeout(uiT);clearInterval(pendT);pending=false;typ=null;if(F){try{await ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}if(sess)await endSession();releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};lastSaved=-1;wrapBusy=false;held='';chatIds='';notes=[];rev=null;rvWait=false}
   IBApps.register({
-    id:'cinema',name:'观影室',version:'1.13.0',sdk:2,wall:true,headless:true,
+    id:'cinema',name:'观影室',version:'1.14.0',sdk:2,wall:true,headless:true,
     icon:'<rect x="3.5" y="6" width="17" height="12" rx="2.5"/><path d="M3.5 9.5h17M7.5 6v12M16.5 6v12"/><path d="M10.8 11v4l3.4-2z"/>',
     mount:async function(h,c){
       host=h;ctx=c;css();host.style.padding='0';host.style.overflow='hidden';host.style.display='flex';host.style.flexDirection='column';
       await loadS();if(!host)return;
-      onMsg=function(am){if(!sess||!am||am.role!=='assistant'||am.threadId!==sess.threadId)return;if(am.friendId&&am.friendId!==sess.cfgId)return;sess.count++;sess.lastAct=Date.now();if(typ&&typ.row){try{typ.row.remove()}catch(e){}typ=null}paintChat(true);danmaku(stripAi(am.content),false)};
-      onTurn=function(ev){if(!mine(ev))return;if(ev.state==='start')pendOn();else if(ev.state==='end')pendOff()};
+      onMsg=function(am){if(!sess||!am||am.role!=='assistant'||am.threadId!==sess.threadId)return;if(am.friendId&&am.friendId!==sess.cfgId)return;sess.count++;sess.lastAct=Date.now();if(rvWait){gotReview(am);if(typ&&typ.row)try{typ.row.remove()}catch(e){}typ=null;paintChat(true);return}var tx=stripAi(am.content),qt=QUIET.test(tx);if(tx&&lastT){notes.push({ta:1,q:qt?1:0,sec:lastSec,at:Date.now(),text:tx.slice(0,2000),id:am.id});saveNotes()}if(typ&&typ.row){try{typ.row.remove()}catch(e){}typ=null}paintChat(true);if(!qt)danmaku(tx,false)};
+      onTurn=function(ev){if(!mine(ev))return;if(ev.state==='start')pendOn();else if(ev.state==='end'){pendOff();if(rvWait)setTimeout(function(){if(rvWait&&!pending){rvWait=false;paintReview();toast('TA 这次没写成，可以再请一次')}},2500)}};
       onDelta=function(ev){onDeltaEv(ev)};
       ctx.on('message',onMsg);ctx.on('turn',onTurn);ctx.on('delta',onDelta);
       onVis=function(){if(!document.hidden&&sess)sess.lastAct=Date.now()};document.addEventListener('visibilitychange',onVis);
@@ -518,9 +619,9 @@
     unmount:function(){
       try{if(onMsg)ctx.off('message',onMsg);if(onTurn)ctx.off('turn',onTurn);if(onDelta)ctx.off('delta',onDelta)}catch(e){}try{document.removeEventListener('visibilitychange',onVis)}catch(e){}try{if(onFsc){document.removeEventListener('fullscreenchange',onFsc);document.removeEventListener('webkitfullscreenchange',onFsc)}}catch(e){}
       clearInterval(tickT);clearTimeout(saveT);clearTimeout(uiT);clearTimeout(wdT);clearInterval(pendT);
-      if(F){try{ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}
+      if(F){clearTimeout(rvT);saveRev();try{ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}
       if(sess){endSession()}
-      releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};pend=null;held='';typ=null;pending=false;chatIds='';host=null;
+      releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};pend=null;held='';typ=null;pending=false;chatIds='';notes=[];rev=null;rvWait=false;host=null;
     }
   });
 })();
