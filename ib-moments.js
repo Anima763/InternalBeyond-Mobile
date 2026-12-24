@@ -1,7 +1,7 @@
 /* IB 日历 · 我们
    日历里的私密一页：点一下才记，记哪天、和谁、感觉、一句话。不自动判断，不评分，不提醒。
    单独存在 apiSettings 的 usMoments（跟着 IB 的备份走），不进日程表，所以日程提醒、群聊、管家都读不到；
-   聊天时也不附带；只有到了用户自己定的次数或天数，才在主窗口告诉那一位（每天一次，最多三天），只给数字。和 index.html 分开放，方便以后更新 IB 本体。 */
+   聊天时也不附带；只有到了用户自己定的次数或天数，才在主窗口告诉那一位（每天最多一次、一共两次），只给数字。和 index.html 分开放，方便以后更新 IB 本体。 */
 (function(){'use strict';
 var D=null,Y=0,M=0,ED=null,FEEL=['温柔','热烈','安心','玩闹','想念','疲惫'];
 var HEART='<path d="M12 19.6C7.2 16.4 4.6 13.3 4.6 9.9a3.9 3.9 0 0 1 7.4-1.7 3.9 3.9 0 0 1 7.4 1.7c0 3.4-2.6 6.5-7.4 9.7z"/>';
@@ -35,7 +35,7 @@ window._ibMmtPaint=async function(){
   var L=D.list.filter(function(r){return r.date.slice(0,7)===ymd(new Date(Y,M,1)).slice(0,7)}).sort(function(x,y){return (y.date+(y.time||'')).localeCompare(x.date+(x.time||''))});
   h+=L.length?'<div class="ca-grp mmt-l">'+L.map(row).join('')+'</div>':'<p class="mmt-e">'+(D.list.length?'这个月还没有记录。':'点日历上的一天，记下你们的时刻。')+'</p>';
   h+='<details class="mmt-o"><summary>提醒</summary><div class="ca-grp mmt-w">'
-    +'<p>什么样算多、算少，由你定。到了会让 TA 知道，每天一次、最多三天，聊到了就停。要不要提由 TA 决定。空着就不提醒。</p><label class="mmt-lim">一个月超过 <input id="mmt-max" type="number" inputmode="numeric" min="1" max="99" value="'+(D.max||'')+'"> 次</label><label class="mmt-lim">超过 <input id="mmt-gap" type="number" inputmode="numeric" min="1" max="365" value="'+(D.gap||'')+'"> 天没有</label><p>TA 只会收到次数或天数，看不到你写的话。按你记下的算，忘了记也会算作没有。</p>'
+    +'<p>什么样算多、算少，由你定。到了会让 TA 知道，每天最多一次、一共两次，聊到了就停。要不要提由 TA 决定。空着就不提醒。</p><label class="mmt-lim">一个月超过 <input id="mmt-max" type="number" inputmode="numeric" min="1" max="99" value="'+(D.max||'')+'"> 次</label><label class="mmt-lim">超过 <input id="mmt-gap" type="number" inputmode="numeric" min="1" max="365" value="'+(D.gap||'')+'"> 天没有</label><p>TA 只会收到次数或天数，看不到你写的话。按你记下的算，忘了记也会算作没有。</p>'
     +'<div class="tog"><div class="tog-m"><div class="tog-t">桌面月历显示小点</div><div class="tog-s">只是一个小点，不写是什么。</div></div><div class="sw2'+(D.dot?' on':'')+'" id="mmt-dot"></div></div></div></details>';
   var open=b.querySelector('.mmt-o[open]');b.innerHTML=h;if(open)b.querySelector('.mmt-o').open=true;
   b.querySelectorAll('[data-m]').forEach(function(x){x.addEventListener('click',function(){M+=+x.dataset.m;if(M<0){M=11;Y--}if(M>11){M=0;Y++}_ibMmtPaint()})});
@@ -72,25 +72,25 @@ function inDay(iso){var b=el('day-body');if(!b||iso>ymd(new Date()))return;var L
   d.querySelectorAll('[data-r]').forEach(function(x){x.addEventListener('click',function(){closeSheets();edit(D.list.find(function(r){return r.id===x.dataset.r}))})});
   d.querySelector('.mmt-a').addEventListener('click',function(){closeSheets();edit(null,iso)})}
 
-/* ── 提醒：平时返回空；到了用户定的数，每天最多附在一条消息里、最多三天，免得当时不合适就忘了；TA 聊到后回一个记号就停（m 记着是哪条，重试、重新生成时还带）。
+/* ── 提醒：平时返回空；到了用户定的数，每天最多附在一条消息里、一共两次，免得当时不合适就忘了；TA 聊到后回一个记号就停（m 记着是哪条，重试、重新生成时还带）。
    偏多：每个月一轮；隔太久：到下次有新记录前一轮 ── */
 function due(L,today,max,gp,told,m){
   var s=stats(L,today),out=[],nt=Object.assign({},told);
-  function once(k,key){var t=told[k];if(!t||t.k!==key){nt[k]={k:key,m:m,d:today,n:1};return true}if(t.m===m)return true;if(t.d===today||(t.n||1)>=3)return false;nt[k]={k:key,m:m,d:today,n:(t.n||1)+1};return true}
-  if(max&&s.month>max&&once('max',today.slice(0,7)))out.push('本月 '+s.month+' 次，超过设定的 '+max+' 次');
-  if(gp&&s.ago>gp&&once('gap',s.last))out.push('距上次 '+s.ago+' 天，超过设定的 '+gp+' 天');
+  function once(k,key){var t=told[k];if(!t||t.k!==key){nt[k]={k:key,m:m,d:today,n:1};return true}if(t.m===m)return true;if(t.d===today||(t.n||1)>=2)return false;nt[k]={k:key,m:m,d:today,n:(t.n||1)+1};return true}
+  if(max&&s.month>max&&once('max',today.slice(0,7)))out.push('本月 '+s.month+' 次，超过设定的 '+max+' 次。可以关心对方累不累、要不要歇歇；别说教，也别让对方觉得被嫌弃');
+  if(gp&&s.ago>gp&&once('gap',s.last))out.push('距上次 '+s.ago+' 天，超过设定的 '+gp+' 天。可以关心最近的状态，说说想念；别催，别报天数，也别让对方觉得亏欠');
   return {out:out,told:nt}}
 window._ibMmtT.due=due;
 window._ibMmtTail=async function(cfg,msgs){await get();if(!(D.max||D.gap)||!cfg||cfg._group)return '';
   var u=(msgs||[]).filter(function(m){return m.role==='user'}).pop();if(!u||!u.id)return '';
   var r=due(D.list.filter(function(x){return x.who===cfg.id}),ymd(new Date()),D.max,D.gap,D.told[cfg.id]||{},u.id);if(!r.out.length)return '';
   D.told[cfg.id]=r.told;await put();var n=_amUserName();
-  return '【亲密记录】'+n+'和你：'+r.out.join('；')+'。'+n+'希望你知道。合适时可以聊聊，不合适就先不提。聊到了，就在那条回复末尾加 <us_ok/>（对方看不到），之后不再提醒。'};
+  return '【亲密记录】'+n+'和你：'+r.out.join('。')+'。闹矛盾或对方难受时先别提。聊到了，就在那条回复末尾加 <us_ok/>（对方看不到），之后不再提醒。'};
 
 /* TA 说聊过了：去掉记号，这一轮不再附带 */
 var OK=/\s*<us_ok\b[^>]*>(\s*<\/us_ok\s*>)?/gi;
 window._ibMmtOk=function(t){return String(t).replace(OK,'').replace(/\s*<us(_(ok?[^>]*)?)?$/i,'')};
-async function heard(id){await get();var t=D.told[id];if(!t)return;Object.keys(t).forEach(function(k){t[k].n=3});await put()}
+async function heard(id){await get();var t=D.told[id];if(!t)return;Object.keys(t).forEach(function(k){t[k].n=2});await put()}
 function start(){
   var a0=saveAi;saveAi=async function(cfg,content){var A=[].slice.call(arguments);if(typeof content==='string'&&content.search(OK)>=0){A[1]=content.replace(OK,'');try{await heard(cfg.id)}catch(e){}}return a0.apply(this,A)};
   var p0=_stPaintNow;_stPaintNow=function(el,raw){return p0(el,window._ibMmtOk(raw||''))};/* 正在打字时也不露出记号 */
