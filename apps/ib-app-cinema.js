@@ -1,4 +1,5 @@
-/* IB 桌面 APP · 观影室 v1.14.0 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+/* IB 桌面 APP · 观影室 v1.15.0 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+   v1.15.0（本仓库改）：开场时把主窗口最近的聊天带进来（ctx.chat.main，只读，一场里不变）；给 TA 的说明改短，只留事实和不编不剧透；看完以后聊的也进观影记录，记录写明哪天看的。
    v1.14.0（本仓库改）：①「电脑上放」：没有视频，用一个时钟（mkClock，接口照 <video> 的样子）顶替播放器，跟着字幕走；对时间＝点听到的那句，或填播放器上的时间；字幕与进度存在 sub_<key> / film_<key>，关掉能接着看；相机键改成拍照。②字幕多认 .ass / .ssa 与 UTF-16。③说明改口：就聊看到的，不用猜剧情；可以改主意、可以安静；主动开口时允许回「（安静看着）」。④每句话记下片子的时间点（notes_<key>）。⑤「看完了」：各写各的观后感，都写完才揭晓（rev_<key>）。⑥观影记录页：按片子时间排的两个人的话、观后感、后来想的；旧的不改，只往后加。
    v1.13.0：放映页界面——①所有按钮去掉圆角胶囊外框，只留图标与字（图标 15→20px，«10 10» 字号 0.72→0.78rem，⋯ 放大）；②倍速、弹幕两颗换成图标：倍速＝两个描边三角，换档时轻提示当前档位；弹幕＝方框里一个「弹」，右下角小圆开着实心、关着带斜杠；③底栏进度条与按钮行的间距 6→0，进度条往下靠；④顶栏「整片聊聊」键撤掉（wrapUp 代码留着，暂时没有入口；播完不再提示去按它）；⑤设置层标题「观影室设置」下补英文小字 Cinema Settings（照片库页 .ci-tt small 的写法）。
    v1.12.0：「选一部片」一律新开一条记录与频道（key＝hash(文件名)_大小_时间），只有从观影历史点记录再看才接着原频道与聊天；旧记录（无时间后缀）照样能接。
@@ -46,7 +47,7 @@
   var VQ={l:{e:384,q:0.6},m:{e:512,q:0.72},h:{e:768,q:0.8}};
   var STAGE={s:'40vh',m:'58vh',l:'72vh'};
     var F=null,V=null,subs=[],subName='',sess=null,sum={text:'',upTo:0},sumBusy=false,aiList=[],aiId='',films=[],pend=null,held='',notes=[],rev=null,rvWait=false,lastSec=0,pending=false,pendAt=0,pendT=null,wdT=null,uiT=null,fsMode='',onFsc=null;
-  var tickT=null,saveT=null,onMsg=null,onTurn=null,onDelta=null,onVis=null,lastSaved=-1,wrapBusy=false,dragging=false,sumChk=0,lane=0,fs=false,chatIds='',typ=null,rvT=null,lastT=true;
+  var tickT=null,saveT=null,onMsg=null,onTurn=null,onDelta=null,onVis=null,lastSaved=-1,wrapBusy=false,dragging=false,sumChk=0,lane=0,fs=false,chatIds='',typ=null,rvT=null,lastT=true,lastA=0;
   function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function q(sel){return host?host.querySelector(sel):null}
   function toast(t){try{ctx.ui.toast(t)}catch(e){}}
@@ -161,7 +162,7 @@
   /* ── 设置 / 存档 ── */
   async function loadS(){try{var s=await ctx.storage.get('cfg');if(s&&typeof s==='object'){Object.keys(OPT).forEach(function(k){if(s[k]===undefined)return;if(OPT[k].some(function(o){return String(o[0])===String(s[k])}))S[k]=(typeof OPT[k][0][0]==='number')?Number(s[k]):String(s[k])});if(typeof s.lastAi==='string')S.lastAi=s.lastAi}}catch(e){}}
   function saveS(){try{ctx.storage.set('cfg',S)}catch(e){}}
-  function filmRec(){return {key:F.key,title:F.title,name:F.name,size:F.size,dur:F.dur||0,sec:(!F.file&&V)?Math.floor(V.currentTime||0):0,pc:F.pc?1:0,done:!!F.done,cfgId:sess?sess.cfgId:(F.cfgId||''),threadId:sess?sess.threadId:(F.threadId||''),subName:subName||'',subN:subs.length,updated:Date.now()}}
+  function filmRec(){return {key:F.key,title:F.title,name:F.name,size:F.size,dur:F.dur||0,sec:(!F.file&&V)?Math.floor(V.currentTime||0):0,pc:F.pc?1:0,done:!!F.done,cfgId:sess?sess.cfgId:(F.cfgId||''),threadId:sess?sess.threadId:(F.threadId||''),subName:subName||'',subN:subs.length,at:F.at||(F.at=Date.now()),updated:Date.now()}}
   function saveFilm(){if(!F)return;clearTimeout(saveT);saveT=setTimeout(function(){try{if(F)ctx.storage.set('film_'+F.key,filmRec())}catch(e){}},600)}
   /* ── 字幕：只进内存 ── */
   function decode(buf){try{var b2=new Uint8Array(buf);if(b2[0]===0xFF&&b2[1]===0xFE)return new TextDecoder('utf-16le').decode(buf);if(b2[0]===0xFE&&b2[1]===0xFF)return new TextDecoder('utf-16be').decode(buf)}catch(e){}try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){}try{return new TextDecoder('gb18030').decode(buf)}catch(e){}return new TextDecoder('utf-8').decode(buf)}
@@ -190,18 +191,17 @@
   function canSee(){try{return !!(sess&&ctx.chat.canSee(sess.cfgId))}catch(e){return false}}
   function evidence(frame){return (subs.length?('外挂字幕 '+subs.length+' 条'):'没有字幕')+(frame?' ＋ 此刻一帧画面':(canSee()?'':' · TA 看不到画面'))}
   function bound(frame){
-    if(frame)return '[边界] 画面只说里面确实有的，画面里没有的不要补；看不清就说看不清。';
-    if(!subs.length)return '[边界] 你看不到画面、也没有台词文本，只知道片名、进度和对方说的话：不要描述画面、不要编台词或剧情，只就对方说的接话，不确定就问。';
-    return '[边界] 你看不到画面，只有台词文本：不要描述画面，画面里发生了什么只能从台词和对方的话里知道。';
+    if(frame)return '';
+    return subs.length?'\n（这次没有画面，只有台词。）':'\n（这次没有画面，也没有台词。）';
   }
   function tail(frame){
     var sec=V?V.currentTime:(F.sec||0);var rs=recentSubs(sec,S.subN);
-    var s='\n———— 以下是系统随消息附上的观影状态，不是对方说的话；对方真正说的话在最上面 ————\n【观影室】《'+F.title+'》· 进度 '+fmt(sec)+(F.dur?(' / '+fmt(F.dur)):'')+' · 证据：'+evidence(frame);
+    var s='【观影室】《'+F.title+'》· 进度 '+fmt(sec)+(F.dur?(' / '+fmt(F.dur)):'')+' · 证据：'+evidence(frame);
     if(rs.length)s+='\n[播放点之前最近的字幕]\n'+rs.map(function(c){return '['+fmt(c[0])+'] '+c[2].replace(/\n/g,' ')}).join('\n');
     else if(subs.length)s+='\n[播放点之前最近的字幕]\n（还没有台词）';
     if(sum.text)s+='\n[前情梗概（到 '+fmt(sum.upTo)+'）]\n'+sum.text;
     if(frame)s+='\n[画面] '+(F.file?'随本条消息附了此刻的一帧画面（'+fmt(sec)+'）':'片子在电脑上放，对方用手机拍下了屏幕（'+fmt(sec)+' 左右），可能歪或反光')+'；画面里若有字幕先读字幕。';
-    s+='\n'+bound(frame)+'\n[说明] 以上是这一轮你知道的全部：'+(subs.length?'字幕只到播放点为止，':'')+'后面的剧情你还没看到，不用去猜，就聊看到的。接对方最上面那句话，通常一两句；没什么想说的，简单应一声也行。';
+    s+=bound(frame);
     return s;
   }
   function sysBlock(){
@@ -209,13 +209,13 @@
       return '【观影室】你们已经一起看完《'+F.title+'》。'+(rev.full?'下面是整片梗概，可以聊全片了；梗概里没有的细节不要编。\n[整片梗概]\n'+rev.full:'没有整片梗概，就着边看边说的那些话聊，不要编剧情。')
         +(rev.open?(rev.me?'\n[对方的观后感]\n'+ab(rev.me):'')+(rev.ta?'\n[你的观后感]\n'+ab(rev.ta):''):'\n你们说好各写各的观后感，都写完才互相看。现在还没揭晓：你的内容先别在聊天里说。')}
     if(F.done)return '【观影室】你们已经一起看完《'+F.title+'》，可以聊全片了；不记得、没给你的细节不要编。';
-    return '【观影室】你们正在一起看《'+F.title+'》：对方在放，你也在看。对方每条消息的末尾会有一段「系统随消息附上的观影状态」——播放点之前的字幕（如有）、进度、前情梗概，以及消息里若附了画面才有的那一帧；那不是对方说的话，对方说的话在消息最上面。播放点之后的剧情你还没看到，不用去猜，就聊已经看到的；想法变了直接说。这部片你以前就知道剧情的话，直说知道，别装第一次看，也别透露后面。没给你的台词不引用，没给你的画面不描述。电影在中心：喜欢、不喜欢、不同意都可以说。通常一两句就够，不必每句都评，不总结。';
+    return '【观影室】你们正在一起看《'+F.title+'》，片子在对方那边放。每条消息前面会附上进度、刚过去的字幕和前情，那是系统附的，不是对方说的话。后面的剧情你还没看到。没给你的台词和画面别编；这部片你本来就知道的话直说，别透露后面。其余随你，像你们平时那样聊。';
   }
   /* ── 1.14.0：时间点 —— 每句话记在片子的第几秒；旧的不改 ── */
   var QUIET=/^[（(]?\s*安静(?:地)?看着\s*[)）]?[。.]?$/;
   function saveNotes(){if(F)try{ctx.storage.set('notes_'+F.key,notes)}catch(e){}}
   function saveRev(){if(F&&rev)try{ctx.storage.set('rev_'+F.key,rev)}catch(e){}}
-  function notesText(n){return notes.filter(function(x){return !x.q}).map(function(x){return '['+fmt(x.sec)+'] '+(x.ta?'你':'对方')+'：'+short(x.text.replace(/\s+/g,' '),160)}).join('\n').slice(-n)}
+  function notesText(n){return notes.filter(function(x){return !x.q&&!x.after}).map(function(x){return '['+fmt(x.sec)+'] '+(x.ta?'你':'对方')+'：'+short(x.text.replace(/\s+/g,' '),160)}).join('\n').slice(-n)}
   function bindNotes(rs){var ch=false;notes.forEach(function(x){if(x.id||x.ta)return;var m=rs.filter(function(m){return m.role==='user'&&!m.mark&&m.timestamp>=x.at-2000&&m.content===x.text})[0];if(m){x.id=m.id;ch=true}});if(ch)saveNotes()}
   async function updSum(){
     if(!F||!V||sumBusy||!sess||F.done||!S.sumEvery||!subs.length)return;var sec=V.currentTime||0;if(sec-sum.upTo<S.sumEvery*60)return;
@@ -233,8 +233,8 @@
     var tid='';try{tid=await ctx.chat.openThread(ai.id,threadOpts())}catch(e){toast('打不开观影室频道：'+String((e&&e.message)||e));return false}
     if(!host||!F)return false;
     sess={cfgId:ai.id,cfgName:ai.name,threadId:tid,count:0,startedAt:Date.now(),lastAct:Date.now(),lastNudge:0,nudgeN:0};
-    F.cfgId=ai.id;F.threadId=tid;S.lastAi=ai.id;saveS();
-    try{ctx.sys.set(sysBlock(),{cfgId:ai.id,data:{film:F.key,title:F.title}})}catch(e){}
+    F.cfgId=ai.id;F.threadId=tid;S.lastAi=ai.id;saveS();try{sess.main=ctx.chat.main?await ctx.chat.main(ai.id):''}catch(e){sess.main=''}if(!host||!F||!sess)return false;
+    setSys();
     saveFilm();return true;
   }
   async function ensureThread(){if(!sess)return startSession();var cur=ctx.chat.current();if(!cur||cur.id!==sess.cfgId||cur.threadId!==sess.threadId){try{sess.threadId=await ctx.chat.openThread(sess.cfgId,threadOpts())}catch(e){toast('打不开观影室频道');return false}}return true}
@@ -251,7 +251,7 @@
     var keepTyp=typ&&typ.row&&typ.row.parentNode===box;if(keepTyp)box.removeChild(typ.row);
     box.innerHTML='';
     if(!rs.length){var h=document.createElement('div');h.className='ci-hello';h.textContent=(F.file?'播到想说的地方，在下面写给 TA；按相机键夹一帧画面一起发。':'电脑上开始放时，按一下上面的播放。听到台词后点「对时间」，点听到的那句就对上了。想让 TA 看画面，按相机键拍一张屏幕。')+(canSee()?'':' 这位 TA 的 API 不识图，只按字幕和进度陪看。');box.appendChild(h)}
-    var prev='';rs.forEach(function(m){var nl=function(t,c){var d=document.createElement('div');d.className='ci-nt '+(c||'');d.textContent=t;box.appendChild(d)};if(m.role==='assistant'&&QUIET.test(stripAi(m.content))){nl('TA 安静地看着','c');prev=m.id;return}if(rev&&!rev.open&&((rev.taId&&m.id===rev.taId))){nl('TA 的观后感写好了，等你写完一起看','c');prev=m.id;return}var el=null;try{el=ctx.ui.msgEl(m.id,prev)}catch(e){el=null}if(el)box.appendChild(el);prev=m.id;var x=notes.filter(function(n){return n.id===m.id})[0];if(x&&el)nl('片子 '+fmt(x.sec),x.ta?'':'me')});
+    var prev='';rs.forEach(function(m){var nl=function(t,c){var d=document.createElement('div');d.className='ci-nt '+(c||'');d.textContent=t;box.appendChild(d)};if(m.role==='assistant'&&QUIET.test(stripAi(m.content))){nl('TA 安静地看着','c');prev=m.id;return}if(rev&&!rev.open&&((rev.taId&&m.id===rev.taId))){nl('TA 的观后感写好了，等你写完一起看','c');prev=m.id;return}var el=null;try{el=ctx.ui.msgEl(m.id,prev)}catch(e){el=null}if(el)box.appendChild(el);prev=m.id;var x=notes.filter(function(n){return n.id===m.id})[0];if(x&&el&&!x.after)nl('片子 '+fmt(x.sec),x.ta?'':'me')});
     if(keepTyp)box.appendChild(typ.row);
     scrollBottom();
   }
@@ -288,7 +288,7 @@
     if(!await ensureThread())return;
     var frame='';var seeOk=canSee();
     if(held&&seeOk)frame=held;else if(S.see==='turn'&&seeOk)frame=grabFrame();
-    var text=v||'这一幕，你看到什么了？';lastSec=V?Math.floor(V.currentTime||0):0;var nt={sec:lastSec,at:Date.now(),text:text};if(held&&seeOk)nt.img=await shrink(held,320,0.6);lastT=!F.done||(V&&!V.paused);if(lastT)notes.push(nt);var undo=function(){var i=notes.indexOf(nt);if(i>=0)notes.splice(i,1);saveNotes()};saveNotes();var ex={tail:tail(!!frame)};
+    var text=v||'这一幕，你看到什么了？';lastSec=V?Math.floor(V.currentTime||0):0;var nt={sec:lastSec,at:Date.now(),text:text};if(held&&seeOk)nt.img=await shrink(held,320,0.6);lastT=true;lastA=F.done&&!(V&&!V.paused)?1:0;if(lastA)nt.after=1;notes.push(nt);var undo=function(){var i=notes.indexOf(nt);if(i>=0)notes.splice(i,1);saveNotes()};saveNotes();var ex={tail:tail(!!frame)};
     if(frame){if(held&&S.keep)ex.images=[frame];else ex.ephImages=[frame]}
     inp.value='';if(inp.tagName==='TEXTAREA')inp.style.height='';unsnap();danmaku(text,true);
     try{var ok=await ctx.chat.send(text,ex);if(ok===false){undo();toast('没有发出去');return}}catch(e){undo();toast(String((e&&e.message)||e));return}
@@ -299,7 +299,7 @@
     if(!sess||!S.nudge||!host||!F||!V)return;var now=Date.now(),gap=S.nudge*60000;
     if(document.hidden||typing()||V.paused||V.ended||pending||F.done||q('.ci-lay')){sess.lastAct=now;return}
     if(now-sess.lastAct<gap||sess.nudgeN>=2||now-sess.lastNudge<Math.max(gap,600000))return;
-    sess.lastNudge=now;sess.lastAct=now;sess.nudgeN++;lastT=true;lastSec=Math.floor(V.currentTime||0);
+    sess.lastNudge=now;sess.lastAct=now;sess.nudgeN++;lastT=true;lastA=0;lastSec=Math.floor(V.currentTime||0);
     var sec=fmt(V.currentTime||0);var ok=false;
     try{ok=await ctx.chat.nudge({kind:'cinema',phase:'idle',label:'看到 '+sec+' · 一直没说话',content:'[观影室] 看到 '+sec+' 了，我一直没说话。',tail:tail(false)+'\n[现在] 对方看了一会儿没说话，也许只是看进去了。对刚才这段有话想说就说；没有，或者觉得这时候开口会打断，就只回「（安静看着）」。安静也很好。'})}catch(e){}
     if(!ok&&sess){sess.nudgeN--;sess.lastNudge=now-Math.max(gap,600000)+30000}
@@ -315,7 +315,7 @@
     rev={at:Date.now(),full:String(full||sum.text||'').trim().slice(0,1300),me:'',ta:'',taId:'',open:false};F.done=true;saveFilm();saveRev();if(b){b.disabled=false;b.textContent='观后感'}
     setSys();openReview();askReview();
   }
-  function setSys(){try{ctx.sys.set(sysBlock(),{cfgId:sess.cfgId,data:{film:F.key,title:F.title}})}catch(e){}}
+  function setSys(){try{ctx.sys.set(sysBlock(),{cfgId:sess.cfgId,main:sess.main,data:{film:F.key,title:F.title}})}catch(e){}}
   async function askReview(){
     if(!rev||rev.ta||rvWait||pending||!await ensureThread())return;rvWait=true;lastT=false;paintReview();var nt=notesText(3000),ok=false;
     try{ok=await ctx.chat.nudge({kind:'cinema',phase:'done',label:'看完了 · 各写各的观后感',content:'[观影室] 看完了，我们各写各的观后感。',tail:'\n———— 以下是系统附上的观影状态，不是对方说的话 ————\n【观影室】《'+F.title+'》看完了。'+(rev.full?'\n[整片梗概]\n'+rev.full:'\n（这部片没有梗概，不要编剧情。）')+(nt?'\n[你们边看边说的]\n'+nt:'')
@@ -323,7 +323,7 @@
     if(!ok){rvWait=false;paintReview();toast('TA 正忙，等一下再请 TA 写')}
   }
   function gotReview(am){
-    rvWait=false;var t=stripAi(am.content).split('\n').filter(function(l){var m=l.match(/^[-*·\s]*回看\s*\[?(\d+:\d{2}(?::\d{2})?)\]?\s*[｜|:：]\s*(.+)$/);if(!m)return true;var c=notes.filter(function(x){return !x.q&&fmt(x.sec)===m[1]}),x=c.filter(function(x){return x.ta})[0]||c[0];if(!x)return true;(x.later=x.later||[]).push({ta:1,at:Date.now(),text:m[2].trim()});return false}).join('\n').trim();
+    rvWait=false;var t=stripAi(am.content).split('\n').filter(function(l){var m=l.match(/^[-*·\s]*回看\s*\[?(\d+:\d{2}(?::\d{2})?)\]?\s*[｜|:：]\s*(.+)$/);if(!m)return true;var c=notes.filter(function(x){return !x.q&&!x.after&&fmt(x.sec)===m[1]}),x=c.filter(function(x){return x.ta})[0]||c[0];if(!x)return true;(x.later=x.later||[]).push({ta:1,at:Date.now(),text:m[2].trim()});return false}).join('\n').trim();
     rev.ta=t||'（TA 这次没有写）';rev.taId=am.id;saveRev();saveNotes();paintReview()}
   function openReview(){layer('观后感','Afterthoughts','<div id="ci-rv"></div>');paintReview()}
   function paintReview(){
@@ -340,7 +340,7 @@
     on('#ci-rv2',function(){reveal(true)});on('#ci-rv3',function(){reveal(false)});on('#ci-rv4',askReview);
   }
   async function reveal(send){
-    if(!rev||rev.open||pending)return;lastT=false;rev.open=true;saveRev();setSys();paintReview();paintChat(true);if(!send||!await ensureThread())return;
+    if(!rev||rev.open||pending)return;lastT=false;rev.open=true;saveRev();setSys();paintReview();paintChat(true);if(!send||!await ensureThread())return;lastT=true;lastA=1;
     try{await ctx.chat.send('我的观后感：\n'+rev.me,{tail:'\n———— 以下是系统附上的说明，不是对方说的话 ————\n【观影室】你们各自写完了，现在互相揭晓。你写的时候没看过对方这篇，对方也刚看到你那篇。同意、不同意、有没有哪里让你改主意，照实说；没有变化也直说。'})}catch(e){toast('没发出去：'+((e&&e.message)||e))}
   }
   function revHtml(v,an){var one=function(n,t,c){return t?'<div class="ci-n '+c+'"><div class="h"><b>'+n+'</b></div><p>'+esc(t)+'</p></div>':''};return one('我',v.me,'')+one(an,v.ta,'ta')}
@@ -348,11 +348,11 @@
   /* ── 观影记录：按片子的时间排，旧的不改，只能往后加「后来想的」 ── */
   async function openRecord(f){
     var ns=(await ctx.storage.get('notes_'+f.key))||[],v=await ctx.storage.get('rev_'+f.key),an=esc(aiName(f.cfgId)||'TA');if(!host)return;
-    var L=ns.slice().sort(function(a,b){return a.sec-b.sec||a.at-b.at});
-    var row=function(x,i){if(x.q)return '<div class="ci-n q">'+fmt(x.sec)+'　'+an+' 安静地看着</div>';return '<div class="ci-n'+(x.ta?' ta':'')+'"><div class="h"><span>'+fmt(x.sec)+'</span><b>'+(x.ta?an:'我')+'</b><button data-i="'+i+'">后来想…</button></div>'+(x.img?'<img src="'+esc(x.img)+'" alt="">':'')+'<p>'+esc(x.text)+'</p>'+(x.later||[]).map(function(y){return '<div class="lt">'+(y.ta?an:'我')+'后来：'+esc(y.text)+'</div>'}).join('')+'</div>'};
+    var L=ns.filter(function(x){return !x.after}).sort(function(a,b){return a.sec-b.sec||a.at-b.at}),A=ns.filter(function(x){return x.after}).sort(function(a,b){return a.at-b.at}),nd=L.length;L=L.concat(A);var day=function(t){return new Date(t).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'})},t0=Math.min.apply(null,ns.map(function(x){return x.at}).concat(f.at||f.updated)),t1=(v&&v.at)||0;
+    var row=function(x,i){if(x.q)return '<div class="ci-n q">'+fmt(x.sec)+'　'+an+' 安静地看着</div>';return '<div class="ci-n'+(x.ta?' ta':'')+'"><div class="h"><span>'+(x.after?day(x.at).replace(/^\d+年/,''):fmt(x.sec))+'</span><b>'+(x.ta?an:'我')+'</b><button data-i="'+i+'">后来想…</button></div>'+(x.img?'<img src="'+esc(x.img)+'" alt="">':'')+'<p>'+esc(x.text)+'</p>'+(x.later||[]).map(function(y){return '<div class="lt">'+(y.ta?an:'我')+'后来：'+esc(y.text)+'</div>'}).join('')+'</div>'};
     var wait=f.done&&(!v||!v.open);
-    var l=layer(f.title,'Our film log','<p class="ci-hint">和 '+an+' · '+new Date(f.updated).toLocaleDateString('zh-CN')+(f.done?' · 看完了':f.pc?' · 看到 '+fmt(f.sec):'')+'</p><div class="ci-btns"><button class="ci-mini acc" id="ci-go">'+(f.pc?(f.done?'再看一遍':'接着看'):'再看一遍')+'</button>'+(f.done?'<button class="ci-mini" id="ci-rgo">'+(wait?'写观后感':'接着聊')+'</button>':'')+'</div>'
-      +(v&&v.open?'<div class="ci-lab" style="margin-top:22px">看完以后</div>'+revHtml(v,an):'')+'<div class="ci-lab" style="margin-top:22px">边看边说</div>'+(L.length?L.map(row).join(''):'<div class="ci-empty">这次没有留下带时间的话。</div>'));
+    var l=layer(f.title,'Our film log','<p class="ci-hint">和 '+an+' · '+day(t0)+(t1&&day(t1)!==day(t0)?' 到 '+day(t1):'')+(f.done?' · 看完了':f.pc?' · 看到 '+fmt(f.sec):'')+'</p><div class="ci-btns"><button class="ci-mini acc" id="ci-go">'+(f.pc?(f.done?'再看一遍':'接着看'):'再看一遍')+'</button>'+(f.done?'<button class="ci-mini" id="ci-rgo">'+(wait?'写观后感':'接着聊')+'</button>':'')+'</div>'
+      +(v&&v.open?'<div class="ci-lab" style="margin-top:22px">看完以后</div>'+revHtml(v,an):'')+'<div class="ci-lab" style="margin-top:22px">边看边说</div>'+(nd?L.slice(0,nd).map(row).join(''):'<div class="ci-empty">这次没有留下带时间的话。</div>')+(A.length?'<div class="ci-lab" style="margin-top:22px">看完后聊的</div>'+A.map(function(x,i){return row(x,nd+i)}).join(''):''));
     l.querySelector('#ci-go').addEventListener('click',function(){closeLay();if(f.pc){startClock(f,f.done?0:f.sec);return}pend={file:null,key:f.key,title:f.title,size:f.size,rec:f,sub:SUBS[f.key]||null};paintPending();try{q('#ci-pend').scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}});
     var g=l.querySelector('#ci-rgo');if(g)g.addEventListener('click',async function(){closeLay();if(await startClock(f,f.dur)&&wait){if(rev)openReview();else finish()}});
     l.querySelectorAll('.ci-n button').forEach(function(b){b.addEventListener('click',function(){var n=b.closest('.ci-n');if(n.querySelector('.ci-row'))return;var d=document.createElement('div');d.className='ci-row';d.style.marginTop='8px';d.innerHTML='<input maxlength="500" placeholder="现在怎么想？"><button class="ci-mini acc">加上</button>';n.appendChild(d);d.querySelector('input').focus();
@@ -372,7 +372,7 @@
     if(!aiId&&!rec){toast('先选一位 TA');return false}if(rec&&rec.cfgId&&aiList.some(function(a){return a.id===rec.cfgId}))aiId=rec.cfgId;
     var p=pend;pend=null;if(!rec&&!p)return false;
     var sb=rec?(SUBS[rec.key]||await ctx.storage.get('sub_'+rec.key)):p.sub;
-    F={key:rec?rec.key:p.key,title:rec?rec.title:p.title,name:rec?rec.name:((sb&&sb.name)||p.title),size:rec?rec.size:0,dur:sb&&sb.cues.length?Math.ceil(sb.cues[sb.cues.length-1][1]):((rec&&rec.dur)||0),sec:sec||0,pc:rec?!!rec.pc:true,done:!!(rec&&rec.done),file:null,url:'',seekOk:true};
+    F={key:rec?rec.key:p.key,title:rec?rec.title:p.title,name:rec?rec.name:((sb&&sb.name)||p.title),size:rec?rec.size:0,dur:sb&&sb.cues.length?Math.ceil(sb.cues[sb.cues.length-1][1]):((rec&&rec.dur)||0),sec:sec||0,pc:rec?!!rec.pc:true,done:!!(rec&&rec.done),at:(rec&&(rec.at||rec.updated))||0,file:null,url:'',seekOk:true};
     subs=sb?sb.cues:[];subName=sb?sb.name:'';if(sb&&F.pc&&!rec)try{await ctx.storage.set('sub_'+F.key,sb)}catch(e){}
     return enterFilm();
   }
@@ -392,7 +392,7 @@
     if(has(S.lastAi)){aiId=S.lastAi;return}aiId=aiList[0]?aiList[0].id:''}
   function filmCard(f){
     return '<div class="ci-card go" data-key="'+esc(f.key)+'"><div class="ci-tile"><b>'+(f.done?'END':'▶')+'</b><small>'+(f.done?'seen':'watched')+'</small></div>'
-      +'<div class="ci-cm"><div class="ci-ct">'+esc(f.title)+'</div><div class="ci-cs">'+(f.done?'已看完':f.pc?'看到 '+fmt(f.sec):'看过')+(f.dur?(' · 全长 '+fmt(f.dur)):'')+(f.cfgId?(' · 和 '+esc(aiName(f.cfgId)||'TA')+' 一起'):'')+'</div>'
+      +'<div class="ci-cm"><div class="ci-ct">'+esc(f.title)+'</div><div class="ci-cs">'+new Date(f.at||f.updated).toLocaleDateString('zh-CN')+' · '+(f.done?'已看完':f.pc?'看到 '+fmt(f.sec):'看过')+(f.dur?(' · 全长 '+fmt(f.dur)):'')+(f.cfgId?(' · 和 '+esc(aiName(f.cfgId)||'TA')+' 一起'):'')+'</div>'
       +'<div class="ci-meta">'+(f.subName?('<span class="ci-pill">字幕 '+esc(short(f.subName,18))+'</span>'):'<span class="ci-pill">无字幕</span>')+(f.pc?'<span>电脑上放</span>':'<span>'+esc(short(f.name||'',30))+'</span>')+'</div>'
       +'</div><span class="ci-x" data-del="'+esc(f.key)+'" title="删除记录">×</span></div>';
   }
@@ -488,7 +488,7 @@
   async function startFilm(){
     if(!pend||!pend.file||!aiId){toast(!aiId?'先选一位 TA':'先选一部片');return}
     var p=pend;pend=null;
-    F={key:p.key,title:p.title,name:p.file.name,size:p.size,dur:(p.rec&&p.rec.dur)||0,sec:0,done:!!(p.rec&&p.rec.done),file:p.file,url:URL.createObjectURL(p.file),seekOk:undefined};/* 1.5.0：不续播，每次从头；1.11.0：seekOk 开播后才探 */
+    F={key:p.key,title:p.title,name:p.file.name,size:p.size,dur:(p.rec&&p.rec.dur)||0,sec:0,done:!!(p.rec&&p.rec.done),at:(p.rec&&(p.rec.at||p.rec.updated))||0,file:p.file,url:URL.createObjectURL(p.file),seekOk:undefined};/* 1.5.0：不续播，每次从头；1.11.0：seekOk 开播后才探 */
     subs=p.sub?p.sub.cues:[];subName=p.sub?p.sub.name:'';return enterFilm();
   }
   async function enterFilm(){
@@ -601,12 +601,12 @@
   }
   async function leaveFilm(){if(V&&!F.file)V.pause();clearTimeout(rvT);saveRev();clearTimeout(saveT);clearTimeout(wdT);clearTimeout(uiT);clearInterval(pendT);pending=false;typ=null;if(F){try{await ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}if(sess)await endSession();releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};lastSaved=-1;wrapBusy=false;held='';chatIds='';notes=[];rev=null;rvWait=false}
   IBApps.register({
-    id:'cinema',name:'观影室',version:'1.14.0',sdk:2,wall:true,headless:true,
+    id:'cinema',name:'观影室',version:'1.15.0',sdk:2,wall:true,headless:true,
     icon:'<rect x="3.5" y="6" width="17" height="12" rx="2.5"/><path d="M3.5 9.5h17M7.5 6v12M16.5 6v12"/><path d="M10.8 11v4l3.4-2z"/>',
     mount:async function(h,c){
       host=h;ctx=c;css();host.style.padding='0';host.style.overflow='hidden';host.style.display='flex';host.style.flexDirection='column';
       await loadS();if(!host)return;
-      onMsg=function(am){if(!sess||!am||am.role!=='assistant'||am.threadId!==sess.threadId)return;if(am.friendId&&am.friendId!==sess.cfgId)return;sess.count++;sess.lastAct=Date.now();if(rvWait){gotReview(am);if(typ&&typ.row)try{typ.row.remove()}catch(e){}typ=null;paintChat(true);return}var tx=stripAi(am.content),qt=QUIET.test(tx);if(tx&&lastT){notes.push({ta:1,q:qt?1:0,sec:lastSec,at:Date.now(),text:tx.slice(0,2000),id:am.id});saveNotes()}if(typ&&typ.row){try{typ.row.remove()}catch(e){}typ=null}paintChat(true);if(!qt)danmaku(tx,false)};
+      onMsg=function(am){if(!sess||!am||am.role!=='assistant'||am.threadId!==sess.threadId)return;if(am.friendId&&am.friendId!==sess.cfgId)return;sess.count++;sess.lastAct=Date.now();if(rvWait){gotReview(am);if(typ&&typ.row)try{typ.row.remove()}catch(e){}typ=null;paintChat(true);return}var tx=stripAi(am.content),qt=QUIET.test(tx);if(tx&&lastT){notes.push({ta:1,q:qt?1:0,after:lastA,sec:lastSec,at:Date.now(),text:tx.slice(0,8000),id:am.id});saveNotes()}if(typ&&typ.row){try{typ.row.remove()}catch(e){}typ=null}paintChat(true);if(!qt)danmaku(tx,false)};
       onTurn=function(ev){if(!mine(ev))return;if(ev.state==='start')pendOn();else if(ev.state==='end'){pendOff();if(rvWait)setTimeout(function(){if(rvWait&&!pending){rvWait=false;paintReview();toast('TA 这次没写成，可以再请一次')}},2500)}};
       onDelta=function(ev){onDeltaEv(ev)};
       ctx.on('message',onMsg);ctx.on('turn',onTurn);ctx.on('delta',onDelta);

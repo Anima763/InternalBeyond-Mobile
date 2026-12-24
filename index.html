@@ -4551,7 +4551,7 @@ window._ibSplashRun();
       <div class="g-sec">
         <div class="g-name">Cinema — 观影室</div>
         <p>Desk「应用」里打开开关安装，Desk 图标进入（网站目录里要有 apps 文件夹，见「部署为 PWA」）。两种看法：「电脑上放」——片子在别的屏幕上放，手机只选一份字幕，跟着计时，点「对时间」对上，想让 TA 看画面就拍一张；「手机里的视频」——选一段视频、可配字幕。字幕认 .srt / .vtt / .ass。看完点「看完了」，各写各的观后感，都写完才揭晓；从观影历史点进去是观影记录。聊天落在这位 TA 名下一条「观影室 · 片名」话题频道里，不进主对话，频道里不注入工具与协议，只留记忆注入与记忆库写入；看完关掉，Chat 频道侧栏可回看、可删。</p>
-        <p><strong>TA 看到什么</strong>：播放点前的几条字幕、进度与前情梗概；识图的 TA 还能看到此刻一帧画面。「看完了」把整份字幕压成梗概给 TA，之后可以聊全片。</p>
+        <p><strong>TA 看到什么</strong>：开场时主窗口最近约 30 条聊天（TA 接着那段相处陪你看）；播放点前的几条字幕、进度与前情梗概；识图的 TA 还能看到此刻一帧画面。「看完了」把整份字幕压成梗概给 TA，之后可以聊全片。</p>
         <p><strong>播放与全屏</strong>：舞台通栏黑底，横版视频按宽占满，竖版视频受设置里的高度上限约束、两侧留黑；舞台上方没有单独的顶栏——← / 片名 / 整片聊聊 / 设置与进度条、播放、«10 10»、字幕、倍速、弹幕开关都是画面上的浮层，点画面显示、播放中几秒后自动隐藏、暂停常显；舞台与聊天区之间是一条衔接条（TA 头像 · 与 TA 一起看 · 时间 · 条数）。弹幕开着时你和 TA 的话会飞过画面（你的蓝、TA 的白）。画面右下角的全屏键进入全屏：由浏览器接管系统栏，方向按设置里的「全屏方向」（默认跟随画面：横版横屏、竖版竖屏），全屏里可按转屏键切换；顶栏「←」或再按一次全屏键退出，底栏是播放 / «10 10» / 弹幕 / 倍速 / 字幕 / 转屏与留影 / 输入 / 寄出，可以在全屏里接着聊。浏览器不放行全屏时（如 iOS Safari）退回铺满页面的方式，方向由系统决定。<strong>存什么</strong>：视频与字幕文件一律不入库、不随备份，只记片名、文件名、大小、时长与上次字幕文件名，不记进度；「选一部片」每次都新开一条记录与频道（同一部片可以有多条记录），只有从观影历史里点那条记录再看才接着原来的频道与聊天；点记录先出「待开始」卡，按卡上的按钮重选同一个文件即从头再看。开播后会探一次文件能否随机读：这台机器读不了文件中间的话，只能顺着放、拖不了进度。删观影记录会连它的频道一起删，反过来在 Chat 里删频道也会清掉这部片的记录。在线平台视频与 DRM 内容不支持。</p>
         <p><strong>外观</strong>：背景就是网站当前的背景图，切主题、换图当场跟上。背景玻璃、栏与卡片和文字的颜色在 Visual → 基础 → 分区玻璃「共读间与观影室」里调。</p>
       </div>
@@ -6291,7 +6291,7 @@ self.addEventListener(&#x27;fetch&#x27;,function(e){
         <p class="hint"><strong style="color:var(--tx2)">记忆与摘要</strong>：记忆库与档案正文完整保留，档案 always 上限 50 条。前情提要新增「逐印封」，按封档线的印记一段一段封。摘要与前情提要各带时间段说明。信箱 Context 新增约 40K / 80K 两档。</p>
         <p class="hint"><strong style="color:var(--tx2)">气泡工作室</strong>：方案库从 10 套扩到 50 套，点一格即调，支持筛选。顶上固定「切换主题」「保存气泡」，预览与三个页签钉住不动。Sui's Lab 聊天区正中一枚淡淡的像素气泡水印。</p>
         <p class="hint"><strong style="color:var(--tx2)">外观与场景</strong>：新增第七种外面的世界「水底」。Theme 卡天气与世界选项换成景窗。回廊换上新水晶垂坠，补 View 远近景按钮。Calendar 日程列表重排。颜文字面板每组补 8 枚。Map 默认只看「我」，地球仪刻交叉线。</p>
-        <p class="hint"><strong style="color:var(--tx2)">观影室 APP 1.13.0</strong>：放映页按钮去掉胶囊外框，倍速和弹幕换成图标，进度条下移，撤掉「整片聊聊」，设置标题补英文。</p>
+        <p class="hint"><strong style="color:var(--tx2)">观影室 APP 1.15.0</strong>：开场把主窗口最近的聊天带进来，看完后聊的也进观影记录，记录写明日期。<br><strong style="color:var(--tx2)">1.13.0</strong>：放映页按钮去掉胶囊外框，倍速和弹幕换成图标，进度条下移，撤掉「整片聊聊」，设置标题补英文。</p>
       </div>
       <div class="sec-label">两端同步说明</div>
       <div class="card">
@@ -9101,6 +9101,18 @@ function _gtocGo(i){
   }catch(e){}
 }
 _guideTocInit();
+async function _ibMainTalkM(cid,n){/* 主窗口（不含话题频道、不含封档线之前）最近 n 条，从新往旧装到约 7000 字；有对话摘要时放在前面 */
+  var c=(_cfgs||[]).find(function(a){return a.id===cid});if(!c||c._group)return '';n=n||30;var seal=sealOf(c,null),L=[];
+  await new Promise(function(res){try{var q=db.transaction('chatMessages').objectStore('chatMessages').index('byFriend').openCursor(IDBKeyRange.only(cid),'prev');
+    q.onsuccess=function(){var k=q.result;if(!k){res();return}var v=k.value;if(v&&!v.threadId){if((v.timestamp||0)<=seal){res();return}if(!v.mark&&!v.callFold)L.push(v);if(L.length>=n){res();return}}k.continue()};q.onerror=function(){res()}}catch(e){res()}});
+  var u=_amUserName(),out=[],len=0,sum='';
+  L.sort(function(a,b){return (b.timestamp||0)-(a.timestamp||0)});
+  for(var i=0;i<L.length;i++){var m=L[i],t=String(m.content||(m.voice?(m.voice.transcript||'（语音）'):'')).replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi,'').replace(/<(ws|mem|cal|ib|bt|am|us)_[a-z0-9_]*\b[^>]*>[\s\S]*?<\/\1_[a-z0-9_]*\s*>/gi,'').replace(/<(ws|mem|cal|ib|bt|am|us)_[^>]*>/gi,'').trim();
+    if(!t&&Array.isArray(m.images)&&m.images.length)t='（图片）';if(!t)continue;if(t.length>900)t=t.slice(0,900)+'…';len+=t.length;if(len>7000&&out.length)break;
+    out.unshift('['+new Date(m.timestamp||0).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+'] '+(m.role==='user'?u:'你')+'：'+t)}
+  if(!out.length)return '';
+  try{var ss=await getSummarySettingsM(),x=ss.enabled?await getChatSummaryM(c,null):null;sum=String((x&&x.summary)||'').trim().slice(0,1500)}catch(e){}
+  return '【你和'+u+'在主窗口最近的聊天】现在只是换到这里接着相处，还是同一段对话。\n'+(sum?'（更早的：'+sum+'）\n':'')+out.join('\n')}
 var IBApps=(function(){
   var _cat=[],_catErr='',_defs={},_loaded={},_missing={},_open=null,_store=null,_on={},_ev={},_icons={},_ready=false;
   var ID_RE=/^[a-z][a-z0-9_-]{1,31}$/,ICON_RE=/^(\s*<(path|circle|rect|line|polyline|polygon|ellipse)\b[^<>]*\/?>(\s*<\/\2\s*>)?\s*)+$/i;
@@ -9158,6 +9170,7 @@ var IBApps=(function(){
         list:async function(){var out=(_cfgs||[]).map(function(c){return {id:c.id,name:cfgName(c),isGroup:false}});try{(await dbGetAll('groups')).forEach(function(g){out.push({id:g.id,name:g.name||'群聊',isGroup:true})})}catch(e){}return out},
         open:async function(cid){var c=(_cfgs||[]).find(function(a){return a.id===cid});if(!c){try{var g=await dbGet('groups',cid);if(g)c=groupAsCfg(g)}catch(e){}}if(!c)throw new Error('找不到这个对话');await openConv(c);_bgConv();return true},
         recent:function(n){return (typeof _msgs!=='undefined'&&_msgs?_msgs:[]).slice(-(Math.max(1,Math.min(50,n|0||10)))).map(function(m){return {id:m.id,role:m.role,content:String(m.content||''),thinking:String(m.thinking||''),senderName:m.senderName?_msgNmM(m,m.senderName):'',senderId:m.senderId||'',friendId:m.friendId||'',threadId:m.threadId||'',timestamp:m.timestamp||0,mark:m.mark?{kind:String(m.mark.kind||''),phase:String(m.mark.phase||''),label:String(m.mark.label||'')}:null,hasImg:!!(Array.isArray(m.images)&&m.images.length)}})},/* 手机端：补 mark / senderId / friendId / threadId / hasImg *//* 手机端：带 thinking（原生思考链存在 m.thinking） */
+        main:function(cid,n){return _ibMainTalkM(cid,n)},/* 主窗口最近的聊天，只读文本（观影室开场时带进去） */
         send:async function(text,o){o=o||{};if(!_activeCfg)throw new Error('先打开一个对话');var ex={};if(o.tail)ex.tail=String(o.tail);if(Array.isArray(o.images)&&o.images.length)ex.images=o.images.map(function(u){return typeof u==='string'?{dataUrl:u,mime:'image/jpeg'}:u});if(Array.isArray(o.ephImages)&&o.ephImages.length)ex.ephImages=o.ephImages.map(function(u){return typeof u==='string'?{dataUrl:u}:u});if(o.coread&&typeof o.coread==='object')ex.coread=o.coread;if(ex.ephImages)ex.app=String(id||'');/* v397-p：记下临时帧是哪个 APP 送来的 */return (await sendQuickText(String(text||''),Object.keys(ex).length?ex:undefined))!==false},
         openThread:async function(cid,o){o=o||{};var c=(_cfgs||[]).find(function(a){return a.id===cid});if(!c)throw new Error('找不到这个对话');if(c._group)throw new Error('群聊没有话题频道');var kind=String(o.kind||'app').replace(/[^a-z0-9_-]/gi,'').slice(0,24)||'app';var film=(o.film&&typeof o.film==='object')?{title:String(o.film.title||'').slice(0,120),hash:String(o.film.hash||'').slice(0,64),duration:Number(o.film.duration)||0}:null;var all=[];try{all=(await dbGetAll('chatThreads')).filter(function(t){return t&&t.friendId===c.id&&t.kind===kind})}catch(e){}var t=null;if(film&&film.hash)t=all.find(function(x){return x.film&&x.film.hash===film.hash})||null;if(!t&&o.name)t=all.find(function(x){return x.name===String(o.name)})||null;if(t){var ch=false;if(film&&film.duration&&!(t.film&&t.film.duration)){t.film=Object.assign({},t.film||{},{duration:film.duration});ch=true}if(o.quiet!==undefined&&!!t.quiet!==!!o.quiet){t.quiet=!!o.quiet;ch=true}if(ch)try{await dbPut('chatThreads',t)}catch(e){}}else{t={id:'thread_'+kind+'_'+Date.now(),friendId:c.id,name:String(o.name||'').slice(0,60)||(film?film.title:kind),memoryEnabled:o.memory!==false,created:Date.now(),kind:kind,quiet:!!o.quiet};if(film)t.film=film;try{await dbPut('chatThreads',t)}catch(e){throw new Error('频道保存失败')}}await openConv(c,t);_bgConv();return t.id},
         canSee:function(cid){var c=cid?(_cfgs||[]).find(function(a){return a.id===cid}):(typeof _activeCfg!=='undefined'?_activeCfg:null);if(!c||c._group)return false;try{return !_noVisionM(c)}catch(e){return false}},/* 手机端：这位 TA 是否识图（临时帧只发给识图的 API） */
@@ -9169,7 +9182,7 @@ var IBApps=(function(){
       },
       blog:{render:function(t){try{return mdRenderHtml(String(t||''))}catch(e){return _e(t)}},/* 手机端：Blog 同一套 Markdown 渲染 */list:async function(){try{var out=[];await new Promise(function(res){try{var req=db.transaction('posts').objectStore('posts').openCursor();req.onsuccess=function(){var c=req.result;if(!c){res();return}var p=c.value;try{if(p&&typeof p.content==='string'&&!isLockedPost(p))out.push({id:p.id,title:p.title||'无标题',subtitle:p.subtitle||'',category:p.category||'',created:p.created||0,chars:String(p.content||'').length,excerpt:String(p.content||'').replace(/\s+/g,' ').trim().slice(0,120)})}catch(e){}c.continue()};req.onerror=function(){res()}}catch(e){res()}});return out.sort(function(a,b){return (b.created||0)-(a.created||0)})}catch(e){return []}},
         get:async function(pid){try{var p=await dbGet('posts',pid);if(!p||isLockedPost(p))return null;return {id:p.id,title:p.title||'无标题',subtitle:p.subtitle||'',category:p.category||'',created:p.created||0,content:String(p.content||'')}}catch(e){return null}}},
-      sys:{set:function(text,o){o=o||{};window._ibAppSysM={app:id,cfgId:String(o.cfgId||''),text:String(text||'').slice(0,4000),data:(o.data&&typeof o.data==='object')?o.data:null};return true},clear:function(){try{if(window._ibAppSysM&&window._ibAppSysM.app===id)window._ibAppSysM=null}catch(e){}return true}},/* 手机端：APP 会话期间的 System 常量块（人格收束之前），关 APP 自动摘除 */
+      sys:{set:function(text,o){o=o||{};window._ibAppSysM={app:id,cfgId:String(o.cfgId||''),text:String(text||'').slice(0,4000)+(o.main?'\n\n'+String(o.main).slice(0,10000):''),data:(o.data&&typeof o.data==='object')?o.data:null};return true},clear:function(){try{if(window._ibAppSysM&&window._ibAppSysM.app===id)window._ibAppSysM=null}catch(e){}return true}},/* 手机端：APP 会话期间的 System 常量块（人格收束之前），关 APP 自动摘除 */
       ai:{call:async function(prompt,o){o=o||{};var c=(o.cfgId&&(_cfgs||[]).find(function(a){return a.id===o.cfgId}))||((typeof _activeCfg!=='undefined'&&_activeCfg&&!_activeCfg._group)?_activeCfg:null)||(_cfgs||[]).find(function(a){return a.apiKey});
         if(!c||!c.apiKey)throw new Error('没有可用的 API');var test=Object.assign({},c,{streaming:false,thinkingEnabled:false,promptCache:false});
         var pa=Object.assign({},(typeof mpAi==='function'?mpAi(c):{})||{},o.maxTokens?{maxTokens:o.maxTokens,_mpDef:0}:{});/* v263-p：APP 自己给了上限就按它的 */
