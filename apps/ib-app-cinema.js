@@ -1,4 +1,5 @@
-/* IB 桌面 APP · 观影室 v1.15.1 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+/* IB 桌面 APP · 观影室 v1.15.2 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
+   v1.15.2（本仓库改）：观后感和揭晓的说明不再举例（举什么 TA 就照着写什么），只留字数和「想到什么写什么」。
    v1.15.1（本仓库改）：观后感的说明改短：两三百字以内，想到什么写什么，可以写到自己和你们俩。
    v1.15.0（本仓库改）：开场时把主窗口最近的聊天带进来（ctx.chat.main，只读，一场里不变）；给 TA 的说明改短，只留事实和不编不剧透；看完以后聊的也进观影记录，记录写明哪天看的；放映页的聊天最新的在最上面。
    v1.14.0（本仓库改）：①「电脑上放」：没有视频，用一个时钟（mkClock，接口照 <video> 的样子）顶替播放器，跟着字幕走；对时间＝点听到的那句，或填播放器上的时间；字幕与进度存在 sub_<key> / film_<key>，关掉能接着看；相机键改成拍照。②字幕多认 .ass / .ssa 与 UTF-16。③说明改口：就聊看到的，不用猜剧情；可以改主意、可以安静；主动开口时允许回「（安静看着）」。④每句话记下片子的时间点（notes_<key>）。⑤「看完了」：各写各的观后感，都写完才揭晓（rev_<key>）。⑥观影记录页：按片子时间排的两个人的话、观后感、后来想的；旧的不改，只往后加。
@@ -320,7 +321,7 @@
   async function askReview(){
     if(!rev||rev.ta||rvWait||pending||!await ensureThread())return;rvWait=true;lastT=false;paintReview();var nt=notesText(3000),ok=false;
     try{ok=await ctx.chat.nudge({kind:'cinema',phase:'done',label:'看完了 · 各写各的观后感',content:'[观影室] 看完了，我们各写各的观后感。',tail:'\n———— 以下是系统附上的观影状态，不是对方说的话 ————\n【观影室】《'+F.title+'》看完了。'+(rev.full?'\n[整片梗概]\n'+rev.full:'\n（这部片没有梗概，不要编剧情。）')+(nt?'\n[你们边看边说的]\n'+nt:'')
-      +'\n[现在] 写下你自己的观后感，两三百字以内。对方也在写，都写完才互相看，所以不用照顾对方会怎么想。想到什么写什么：留在你心里的一幕、你不买账的地方、想到自己或你们俩的事，都可以；不用面面俱到，不用复述剧情。上面的梗概只是帮你记起看过的。\n如果有哪一刻的想法现在变了，可以在最后另起一行写：回看 时间｜现在怎么想（时间照抄上面方括号里的）。没有就不写。'})}catch(e){}
+      +'\n[现在] 写下你自己的观后感，两三百字以内，想到什么写什么。对方也在写，都写完才互相看。\n如果有哪一刻的想法现在变了，可以在最后另起一行写：回看 时间｜现在怎么想（时间照抄上面方括号里的）。没有就不写。'})}catch(e){}
     if(!ok){rvWait=false;paintReview();toast('TA 正忙，等一下再请 TA 写')}
   }
   function gotReview(am){
@@ -342,7 +343,7 @@
   }
   async function reveal(send){
     if(!rev||rev.open||pending)return;lastT=false;rev.open=true;saveRev();setSys();paintReview();paintChat(true);if(!send||!await ensureThread())return;lastT=true;lastA=1;
-    try{await ctx.chat.send('我的观后感：\n'+rev.me,{tail:'\n———— 以下是系统附上的说明，不是对方说的话 ————\n【观影室】你们各自写完了，现在互相揭晓。你写的时候没看过对方这篇，对方也刚看到你那篇。同意、不同意、有没有哪里让你改主意，照实说；没有变化也直说。'})}catch(e){toast('没发出去：'+((e&&e.message)||e))}
+    try{await ctx.chat.send('我的观后感：\n'+rev.me,{tail:'\n———— 以下是系统附上的说明，不是对方说的话 ————\n【观影室】你们各自写完了，现在互相揭晓。你写的时候没看过对方这篇，对方也刚看到你那篇。'})}catch(e){toast('没发出去：'+((e&&e.message)||e))}
   }
   function revHtml(v,an){var one=function(n,t,c){return t?'<div class="ci-n '+c+'"><div class="h"><b>'+n+'</b></div><p>'+esc(t)+'</p></div>':''};return one('我',v.me,'')+one(an,v.ta,'ta')}
   function layer(t,sub,h){closeLay();var ci=q('.ci'),l=document.createElement('div');l.className='ci-lay';l.innerHTML='<div class="ci-lh"><b>'+esc(t)+'<small>'+esc(sub)+'</small></b><button class="ci-mini" id="ci-lay-x">关闭</button></div><div class="ci-lb">'+h+'</div>';ci.appendChild(l);l.querySelector('#ci-lay-x').addEventListener('click',closeLay);return l}
@@ -602,7 +603,7 @@
   }
   async function leaveFilm(){if(V&&!F.file)V.pause();clearTimeout(rvT);saveRev();clearTimeout(saveT);clearTimeout(wdT);clearTimeout(uiT);clearInterval(pendT);pending=false;typ=null;if(F){try{await ctx.storage.set('film_'+F.key,filmRec())}catch(e){}}if(sess)await endSession();releaseVideo();F=null;subs=[];subName='';sum={text:'',upTo:0};lastSaved=-1;wrapBusy=false;held='';chatIds='';notes=[];rev=null;rvWait=false}
   IBApps.register({
-    id:'cinema',name:'观影室',version:'1.15.1',sdk:2,wall:true,headless:true,
+    id:'cinema',name:'观影室',version:'1.15.2',sdk:2,wall:true,headless:true,
     icon:'<rect x="3.5" y="6" width="17" height="12" rx="2.5"/><path d="M3.5 9.5h17M7.5 6v12M16.5 6v12"/><path d="M10.8 11v4l3.4-2z"/>',
     mount:async function(h,c){
       host=h;ctx=c;css();host.style.padding='0';host.style.overflow='hidden';host.style.display='flex';host.style.flexDirection='column';
