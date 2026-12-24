@@ -4,7 +4,7 @@
 (function(){'use strict';
 var LS='ib_butler',S=load(),busy=false,lastPull=0;
 function load(){var o={};try{o=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){}
-  return Object.assign({on:false,url:'',token:'',fid:'',times:['10:00','21:30'],since:0,mark:'',syncAt:0,seen:[],logAt:0,wk:[],budget:40000,monthly:10,price:[5,30],web:true,pgDirty:false},o)}
+  return Object.assign({on:false,url:'',token:'',fid:'',times:['10:00','21:30'],since:0,mark:'',syncAt:0,seen:[],logAt:0,wk:[],budget:40000,monthly:10,price:[5,30],web:true,pgDirty:false,pal:null},o)}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
 function el(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -21,9 +21,13 @@ function cfgOf(id){return _cfgs.concat(_archived||[]).find(function(c){return c.
 async function calText(cfg){try{
   var t=String(await buildCalBlock(cfg)||'').split(_MCAL_NOTE_INSTR).join('').replace(/〔[^〕]*〕/g,'').trim();
   return t?t+'\n（以上「今天」「还有几天」从 '+ymd(new Date())+' 算起）':''}catch(e){return ''}}
-async function snapshot(cfg){
+function apiOf(cfg){
   var prov=PROVIDERS[cfg.provider]||PROVIDERS.custom,url=(cfg.endpoint||prov.endpoint||'').trim(),fmt=_cfgFmtM(cfg);
   if(fmt==='openai'&&_zpM(cfg,url))url=_oaiUrlM(url);
+  return {fmt:fmt,url:url,model:(cfg.model||prov.model||'').trim(),key:cfg.apiKey||''}}
+/* 朋友：只带名字、朋友自己的人设和接口，不带任何聊天和记忆 */
+function palOf(){var c=S.pal&&S.pal.fid!==S.fid&&cfgOf(S.pal.fid);return c&&c.apiKey?{fid:c.id,name:cfgName(c),sys:String(c.systemPrompt||''),price:S.pal.price,api:apiOf(c)}:null}
+async function snapshot(cfg){
   var about=await loadAbout(),seal=cfg.sealTimestamp||0;
   var all=(await dbGetByIndex('chatMessages','byFriend',cfg.id)).filter(function(m){return !m.threadId&&!m.callFold&&!m.mark&&!m.nb&&(m.timestamp||0)>seal&&(m.role==='user'||m.role==='assistant')}).sort(function(a,b){return (a.timestamp||0)-(b.timestamp||0)});
   var recent=all.slice(-20).map(function(m){return {me:m.role==='user',ts:m.timestamp||0,text:String(m.content||(m.voice?'[语音消息]':'')).replace(/<ws_[^>]*>/g,'').trim().slice(0,500)}}).filter(function(m){return m.text});
@@ -31,16 +35,16 @@ async function snapshot(cfg){
   try{c=await _hbCtxFor(cfg,recent.slice(-6).map(function(m){return m.text}).join('\n').slice(-800),{noInstr:true})}finally{window._ibMemSelM=keep}
   return {fid:cfg.id,name:cfgName(cfg),user:(about&&about.name)||'',tz:Intl.DateTimeFormat().resolvedOptions().timeZone,at:Date.now(),
     lastTs:all.length?all[all.length-1].timestamp:0,sys:c.sys||'',tail:[c.tail,await calText(cfg)].filter(Boolean).join('\n\n'),recent:recent,
-    api:{fmt:fmt,url:url,model:(cfg.model||prov.model||'').trim(),key:cfg.apiKey||''}}}
+    api:apiOf(cfg),pal:palOf()}}
 async function sync(){
   var cfg=cfgOf(S.fid);if(!cfg)throw new Error('先选一位 TA');
   if(!cfg.apiKey)throw new Error('这位 TA 还没填 API Key');
   var snap=await snapshot(cfg);
   var ret=await api('/sync',{plan:{on:true,times:S.times,tz:snap.tz,since:S.since,budget:S.budget,monthly:S.monthly,price:S.price,web:!!S.web},snapshot:snap});
-  if(ret.pages===0||ret.views===0){var bk=await book(),mine=bk.by[cfg.id]||[],vs=(bk.views||{})[cfg.id]||[];if((ret.pages===0&&mine.length)||(ret.views===0&&vs.length))await api('/pages',{fid:cfg.id,list:mine,views:vs})}/* 停用过或换了新管家：把本机留着的工作区放回去 */
+  if(ret.pages===0||ret.views===0||ret.chats===0){var bk=await book(),mine=bk.by[cfg.id]||[],vs=(bk.views||{})[cfg.id]||[],cs=(bk.chats||{})[cfg.id]||[];if((ret.pages===0&&mine.length)||(ret.views===0&&vs.length)||(ret.chats===0&&cs.length))await api('/pages',{fid:cfg.id,list:mine,views:vs,chats:cs.slice(-20)})}/* 停用过或换了新管家：把本机留着的工作区放回去 */
   var lm=await dbLastByFriend(cfg.id);S.mark=mark(cfg,(lm&&lm.timestamp)||0,await calText(cfg));S.syncAt=Date.now();save();return ret}
 function mark(cfg,ts,cal){var h=0;for(var i=0;i<cal.length;i++)h=(h*31+cal.charCodeAt(i))|0;/* 日历改了、换了一天，也要重新同步 */
-  return [cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length,h].join('|')}
+  var f=palOf();return [f?[f.fid,f.name,f.api.model,f.api.url,f.api.key.length,f.sys.length].join():'',cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length,h].join('|')}
 async function autoSync(gap){
   if(!S.on||busy||_sending||Date.now()-S.syncAt<gap)return;
   busy=true;try{var cfg=cfgOf(S.fid);if(cfg){var lm=await dbLastByFriend(cfg.id);
@@ -66,7 +70,7 @@ async function pull0(){
 async function traces(){
   var log=(await api('/log')).log||[],done={},top=S.logAt;
   for(var i=0;i<log.length;i++){var r=log[i],k=r.key||('at '+r.at);if(done[k])continue;done[k]=1;/* 新的在前：同一次到点只看最后的结果 */
-    if(r.at<=S.logAt)continue;top=Math.max(top,r.at);S.pgDirty=true;S.pgAt=Math.max(S.pgAt||0,r.wrote||r.views?r.at:0);
+    if(r.at<=S.logAt)continue;top=Math.max(top,r.at);S.pgDirty=true;S.pgAt=Math.max(S.pgAt||0,r.wrote||r.views||r.chat?r.at:0);
     var id='msg_'+r.at+'_wk',cfg=cfgOf(r.fid||S.fid);if(!cfg)continue;/* 编号要以 msg_时间 开头：IB 按编号排先后 */
     var old=S.wk.find(function(x){return x[0]===k});if(old){await dbDelete('chatMessages',old[1]);S.wk=S.wk.filter(function(x){return x!==old})}
     if(r.result==='sent'&&!r.wrote)continue;S.wk=S.wk.concat([[k,id]]).slice(-20);
@@ -85,13 +89,16 @@ async function pullPages(){
   /* 对段落的看法：两边都只增不改，按时间并在一起 */
   var vs=(b.views=b.views||{})[fid]=b.views[fid]||[],add=function(a,c){(c||[]).forEach(function(x){if(!a.some(function(y){return y.at===x.at&&y.text===x.text}))a.push(x)});a.sort(function(x,y){return x.at-y.at})};
   (ret.views||[]).forEach(function(v){var w=vs.find(function(x){return x.id===v.id});if(!w)vs.push(v);else{add(w.vec,v.vec);add(w.user,v.user);w.shown=Math.max(w.shown||0,v.shown||0)}v.vec.forEach(function(x){top=Math.max(top,x.at)})});
+  /* 和朋友的聊天：云端只留最近几次，本机全留 */
+  var cs=(b.chats=b.chats||{})[fid]=b.chats[fid]||[];(ret.chats||[]).forEach(function(c){var i=cs.findIndex(function(x){return x.at===c.at});if(i<0)cs.push(c);else if(c.turns.length>=cs[i].turns.length)cs[i]=c;top=Math.max(top,c.turns[c.turns.length-1].at)});cs.sort(function(x,y){return x.at-y.at});
   b.by[fid]=have;await dbPut('apiSettings',b);if(top>=(S.pgAt||0)){S.pgDirty=false;save()}/* 云端存储偶尔慢一拍：没等到最新那页就下次再取 */
-  if(el('bkp'))paint();paintViews()}
+  if(el('bkp'))paint();paintViews();paintPal()}
 /* 平时聊天时，让 TA 也知道自己写过什么（只带目录和最近一页的开头） */
 window._ibButlerSysM=function(cfg){try{
-  if(!S.on||!cfg||cfg._group||cfg.id!==S.fid||!BK)return '';var L=(BK.by[cfg.id]||[]).slice().sort(function(a,b){return b.at-a.at}),V=viewsNow().filter(function(v){return v.vec.length}).slice(0,3),vt=V.length?'【你对一起读的书说过的看法】\n'+V.map(function(v){return '《'+v.book+'》「'+v.text.slice(0,120)+'」你写的：'+v.vec.map(function(x){return x.text.slice(0,300)}).join('；后来：')}).join('\n'):'';if(!L.length)return vt;
+  if(!S.on||!cfg||cfg._group||cfg.id!==S.fid||!BK)return '';var L=(BK.by[cfg.id]||[]).slice().sort(function(a,b){return b.at-a.at}),V=viewsNow().filter(function(v){return v.vec.length}).slice(0,3),vt=V.length?'【你对一起读的书说过的看法】\n'+V.map(function(v){return '《'+v.book+'》「'+v.text.slice(0,120)+'」你写的：'+v.vec.map(function(x){return x.text.slice(0,300)}).join('；后来：')}).join('\n'):'',C=chatsNow()[0];if(C)vt=(vt?vt+'\n\n':'')+'【你和'+C.pal+'最近一次聊天】'+when(C.at)+'，'+C.pal+'是对方介绍给你的朋友，也是一个 AI；记录对方看得到。\n'+C.turns.slice(-6).map(function(t){return (t.p?C.pal:'你')+'：'+t.text.slice(0,200)}).join('\n');if(!L.length)return vt;
   return '【你的工作区】这是你被定时唤醒时，自己写在本子里的东西；对方平时只看到页名，也可以点开看全文。想聊就聊，不想提也没关系；聊天时不能往里写。\n目录：'+L.slice(0,10).map(function(p){return '「'+p.title+'」'}).join('')+(L.length>10?'等 '+L.length+' 页':'')+'\n最近写的「'+L[0].title+'」：'+L[0].text.slice(0,400)+(L[0].text.length>400?'…':'')+(vt?'\n\n'+vt:'')}catch(e){return ''}};
 function when(t){var d=new Date(t);return (d.getMonth()+1)+'月'+d.getDate()+'日 '+hm(t)}
+function chatsNow(){return (((BK&&BK.chats)||{})[S.fid]||[]).slice().sort(function(a,b){return b.at-a.at})}
 function viewsNow(){var a=((BK&&BK.views)||{})[S.fid]||[],t=function(v){return Math.max(v.at,v.vec.length?v.vec[v.vec.length-1].at:0)};return a.slice().sort(function(x,y){return t(y)-t(x)})}
 /* ── 书房：你的书、划线、想法，和 TA 说过的看法。内容每次从微信读书现取，不另存 ── */
 var LIB=null,ONE=null,LT='marks',LF='',HUE={1:'#e0737a',2:'#9a83d8',3:'#5e9bd6',4:'#5fae7d',5:'#d9a547'};
@@ -152,7 +159,7 @@ async function openPages(){
   await book();paint();if(S.on)pullPages().catch(function(){})}
 function hm(t){var d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
 function outcome(r,name){
-  var look=(r.looked?'，翻了翻你的手机记录':'')+(r.booked?'，翻了翻你的划线':'')+((r.views||[]).length?'，说了对'+r.views.map(function(v){return '《'+v.book+'》'}).filter(function(x,i,a){return a.indexOf(x)===i}).join('')+'里段落的看法':'')+(r.photos?'，看了你给的 '+r.photos+' 张照片':''),did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=look+(r.web?'，上网查了'+(r.web.map(function(q){return '「'+q+'」'}).join('')||'点东西'):'')+(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
+  var look=(r.looked?'，翻了翻你的手机记录':'')+(r.booked?'，翻了翻你的划线':'')+(r.chat?'，和朋友聊了 '+r.chat+' 句':'')+((r.views||[]).length?'，说了对'+r.views.map(function(v){return '《'+v.book+'》'}).filter(function(x,i,a){return a.indexOf(x)===i}).join('')+'里段落的看法':'')+(r.photos?'，看了你给的 '+r.photos+' 张照片':''),did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=look+(r.web?'，上网查了'+(r.web.map(function(q){return '「'+q+'」'}).join('')||'点东西'):'')+(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
   return r.result==='sent'?name+' 醒来，给你发了消息'+did+(r.detail?'（'+r.detail+'）':''):r.result==='pass'?name+' 醒来'+(did||'，休息了一会儿')+(r.detail?'（'+r.detail+'）':''):r.result==='budget'?'额度不够了，没有叫醒 '+name:'技术故障，没能叫醒 '+name+(r.detail?'：'+String(r.detail).slice(0,60):'')}
 function show(cfg,am){try{
   if(!_activeCfg||_activeCfg.id!==cfg.id||_activeThread||_msgs.some(function(x){return x.id===am.id}))return;
@@ -172,8 +179,11 @@ async function subscribe(){
 
 /* ── 管家页：唤醒记录在前，设置在后；以后要加别的，多一个标签就行 ── */
 var HT='log';
-function hubTab(t){HT=t;el('bkh-log').style.display=t==='log'?'':'none';el('bt-card').style.display=t==='set'?'':'none';el('bkh').querySelectorAll('[data-t]').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)})}
-function openHub(t){try{drawer(false)}catch(e){}if(!el('bkh'))return;if(!busy)fill();el('bkh').classList.add('on');hubTab(typeof t==='string'?t:S.on?'log':'set');el('bkh-b').scrollTop=0;if(S.on)loadLog();else el('bkr-loglist').innerHTML='<p class="hint bkl-0">还没启用管家。</p>'}
+function hubTab(t){HT=t;el('bkh-log').style.display=t==='log'?'':'none';el('bkh-pal').style.display=t==='pal'?'':'none';if(t==='pal')paintPal();el('bt-card').style.display=t==='set'?'':'none';el('bkh').querySelectorAll('[data-t]').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)})}
+function openHub(t){try{drawer(false)}catch(e){}if(!el('bkh'))return;if(!busy)fill();el('bkh').classList.add('on');hubTab(typeof t==='string'?t:S.on?'log':'set');el('bkh-b').scrollTop=0;if(S.on)loadLog();else el('bkr-loglist').innerHTML='<p class="hint bkl-0">还没启用管家。</p>';book().then(function(){paintPal();if(S.on)return pullPages()}).catch(function(){})}
+function paintPal(){var b=el('bkh-pal');if(!b)return;var L=chatsNow(),me=cfgOf(S.fid)?cfgName(cfgOf(S.fid)):'TA',open={};b.querySelectorAll('details').forEach(function(d){open[d.dataset.id]=d.open});
+  b.innerHTML=L.length?L.map(function(c,i){return '<details class="bkh-d" data-id="'+c.at+'"'+((open[c.at]===undefined?!i:open[c.at])?' open':'')+'><summary><b>'+when(c.at)+'</b><i>和 '+esc(c.pal)+' · '+c.turns.length+' 句</i></summary>'+c.turns.map(function(t){return '<div class="bkl-n'+(t.p?'':' ta')+'"><div><b>'+esc(t.p?c.pal:me)+'</b><i>'+hm(t.at)+'</i></div><p>'+esc(t.text)+'</p></div>'}).join('')+'</details>'}).join('')
+    :'<p class="hint bkl-0">'+(S.pal?'还没聊过。TA 醒来时想聊，就会出现在这里。':'还没给 TA 安排朋友。去「设置」里的「TA 的朋友」选一位。')+'</p>'}
 function shut(){if(el('bkh'))el('bkh').classList.remove('on');['bkp','bkl'].forEach(function(i){if(el(i))el(i).remove()})}
 function route(r){shut();_ibRouteGo(r)}
 async function loadLog(){if(!S.on)return;var b=el('bkr-loglist');if(!b.innerHTML)b.innerHTML='<p class="hint bkl-0">正在取…</p>';
@@ -185,7 +195,7 @@ async function loadLog(){if(!S.on)return;var b=el('bkr-loglist');if(!b.innerHTML
   }catch(e){b.innerHTML='<p class="hint bkl-0">没取到：'+esc(e.message)+'</p>'}}
 function card(){
   if(el('bt-card'))return;
-  var pg=document.createElement('div');pg.id='bkh';pg.innerHTML='<div class="bkp-h"><button type="button" class="btn" id="bkh-c">关闭</button><b>管家</b><button type="button" class="btn" id="bkh-r">刷新</button></div><div id="bkh-b"><div class="bkl-f"><button type="button" data-t="log">唤醒记录</button><button type="button" id="bkr-pages">TA 的工作区</button><button type="button" data-t="set">设置</button></div><div id="bkh-log"><div class="bkl-s" id="bkh-s"></div><div class="bks-r" id="bks-top"><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button></div><div id="bkr-loglist"></div></div></div>';document.body.appendChild(pg);
+  var pg=document.createElement('div');pg.id='bkh';pg.innerHTML='<div class="bkp-h"><button type="button" class="btn" id="bkh-c">关闭</button><b>管家</b><button type="button" class="btn" id="bkh-r">刷新</button></div><div id="bkh-b"><div class="bkl-f"><button type="button" data-t="log">唤醒记录</button><button type="button" data-t="pal">和朋友聊的</button><button type="button" id="bkr-pages">TA 的工作区</button><button type="button" data-t="set">设置</button></div><div id="bkh-log"><div class="bkl-s" id="bkh-s"></div><div class="bks-r" id="bks-top"><button type="button" class="btn" id="bkr-wake">现在叫醒一次</button></div><div id="bkr-loglist"></div></div><div id="bkh-pal"></div></div>';document.body.appendChild(pg);
   var w=document.createElement('div');w.id='bt-card';
   function fg(label,note,inner){return '<div class="f-group"><label>'+label+(note?' <span class="lb-note">（'+note+'）</span>':'')+'</label>'+inner+'</div>'}
   function fold(id,title,body){return '<details id="bks-'+id+'"><summary><span>'+title+'</span><i id="bkv-'+id+'"></i></summary><div class="bks-b">'+body+'</div></details>'}
@@ -195,17 +205,18 @@ function card(){
    +'<div class="card bks">'+fold('read','一起读书','<p class="hint">连上微信读书后，TA 会知道你最近在读什么。普通划线 TA 想看才看；用你选定的颜色划的，会请 TA 先说自己的看法，你写的想法等 TA 说完再给。设为私密的书不会给 TA。</p><div id="bkr-rk">'+fg('微信读书钥匙','wrk- 开头；只存在你自己的管家里','<input type="password" id="bkr-rkey" autocapitalize="off" autocomplete="off" spellcheck="false">')+'</div><div class="bks-r">'+btn('bkr-rgo','连接')+btn('bkr-rlib','打开书房')+btn('bkr-roff','断开')+'</div><div id="bkr-rc"></div>')+fold('photo','给 TA 看的照片','<p class="hint">挑几张放在这里，最多 4 张。TA 醒来时知道有照片，想看才会打开；看过就从云端删掉，七天没看也会删。照片会先缩小、去掉拍摄地点，打开时会发给 TA 用的模型。</p><div class="bks-r">'+btn('bkr-padd','从手机相册里挑')+btn('bkr-pclear','全部收回')+'</div><div id="bkr-ph"></div><input type="file" id="bkr-pfile" accept="image/*" multiple hidden>')+'</div>'
    +'<div class="card bks">'
    +fold('who','叫醒谁，什么时候',fg('叫醒谁','','<div class="sel"><select id="bkr-fid"></select></div>')+fg('在什么时间段里','','<div class="bkr-w"><input type="time" id="bkr-wa"><span>到</span><input type="time" id="bkr-wb"></div>')+fg('每天叫醒几次','','<div class="sel"><select id="bkr-wn">'+[0,1,2,3,4,5].map(function(n){return '<option value="'+n+'">'+(n?n+' 次':'0 次（只手动叫醒）')+'</option>'}).join('')+'</select></div>')+'<p class="hint" id="bkr-wh"></p>')
+   +fold('pal','TA 的朋友','<p class="hint">安排一位别家的 AI。TA 醒来时知道朋友在，想聊才聊：一次最多来回 3 次，一周最多 3 次。朋友只看得到 TA 说的话，看不到你们的聊天和记忆。TA 知道聊天记录你能看。</p>'+fg('朋友是谁','先在 IB 里加成好友、填好钥匙','<div class="sel"><select id="bkr-pal"></select></div>')+fg('朋友的单价','美元，每 100 万 token：输入 输出；一起算进每月上限','<input type="text" id="bkr-pprice" placeholder="4 20">'))
    +fold('cost','额度',fg('每月最多花多少','美元；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','美元，每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
    +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。只支持 OpenAI 官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
    +fold('health','健康小结','<p class="hint">由 iPhone 的快捷指令送来，只留最近一次，TA 醒来时能看到。</p><div class="bks-r">'+btn('bkr-hcopy','复制地址')+btn('bkr-hclear','删除')+'</div>')
    +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔名字和时间。快捷指令加了截屏的话，每天最多随机截两张，在手机上转成文字再送来，图片不上传。TA 知道有这份记录，想看才会看到，每天最多翻一次；截到的字看过就删，其余三天后消失。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-snext','试截一张')+btn('bkr-sclear','清空')+'</div>')
    +fold('link','连接与通知',fg('管家地址','','<input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev">')+fg('管家密码','和 Cloudflare 里的 BUTLER_TOKEN 一样','<input type="password" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false">')+'<div class="bks-r">'+btn('bkr-show','显示密码')+btn('bkr-gen','生成并复制')+btn('bkr-push','开启手机通知')+'</div>')
-   +fold('info','会存些什么','<p class="hint">开启后，TA 的 API Key、人设、记忆摘录、最近 20 条聊天、临近日程、工作区、微信读书钥匙、你们对段落的看法和你挑的照片会加密存到你自己的 Cloudflare。每次叫醒都会调用 TA 的 API。没找你时不会打扰你，只在聊天里留一行记录。关掉管家时云端资料一并删除，工作区在本机还留着。</p>')
+   +fold('info','会存些什么','<p class="hint">开启后，TA 的 API Key、人设、记忆摘录、最近 20 条聊天、临近日程、工作区、微信读书钥匙、你们对段落的看法、朋友的 API Key 和 TA 们的聊天和你挑的照片会加密存到你自己的 Cloudflare。每次叫醒都会调用 TA 的 API，TA 想和朋友聊时也会调用朋友的。没找你时不会打扰你，只在聊天里留一行记录。关掉管家时云端资料一并删除，工作区在本机还留着。</p>')
    +'<div class="bks-r bks-save">'+btn('bkr-save','保存并同步',' primary')+'</div></div>';
   el('bkh-b').appendChild(w);
   pg.querySelectorAll('[data-t]').forEach(function(b){b.addEventListener('click',function(){hubTab(b.dataset.t)})});
   el('bkh-c').addEventListener('click',function(){pg.classList.remove('on')});
-  el('bkh-r').addEventListener('click',function(){hubTab(HT);loadLog()});
+  el('bkh-r').addEventListener('click',function(){hubTab(HT);loadLog();if(S.on)pullPages().catch(function(e){toast('没取到：'+e.message)})});
   el('bkr-on').addEventListener('click',run(async function(){
     if(S.on){var gone=true;try{await pullPages();await api('/erase',{})}catch(e){gone=false;if(!await confirmDlg('云端没有响应（'+e.message+'）。只在本机停用的话，云端的管家可能还会继续叫醒 TA，资料也还在。确定只停用本机吗？','只停用本机'))return '没有停用。'}
       S.on=false;save();fill();return gone?'管家已停用，云端资料已删除。':'只停用了本机。要彻底停掉，请到 Cloudflare 删除这个 Worker 和它的 KV。'}
@@ -245,6 +256,7 @@ function card(){
   function shrink(f){return new Promise(function(ok,no){var u=URL.createObjectURL(f),i=new Image();i.onerror=function(){URL.revokeObjectURL(u);no(new Error('有一张照片打不开'))};
     i.onload=function(){var k=Math.min(1,768/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.82))};i.src=u})}
   onOpen('photo',showPh);
+  el('bkr-pal').addEventListener('change',function(){el('bkv-pal').textContent='改了，还没保存';var c=cfgOf(this.value),g=c&&guess(apiOf(c).model);el('bkr-pprice').value=g?g.join(' '):''});
   ['bkr-wa','bkr-wb','bkr-wn','bkr-fid'].forEach(function(i){el(i).addEventListener('change',function(){el('bkv-who').textContent='改了，还没保存'})});
   el('bkr-padd').addEventListener('click',function(){if(!S.on){run(function(){need()}).call(this);return}el('bkr-pfile').value='';el('bkr-pfile').click()});
   el('bkr-pfile').addEventListener('change',function(){var fs=Array.from(this.files||[]);if(!fs.length)return;run(async function(){
@@ -276,6 +288,8 @@ function slices(w){if(!w.n)return [];if(!w.a||!w.b)throw new Error('先选好开
   var a=mins(w.a),len=(mins(w.b)-a+1440)%1440,k=len/w.n,gap=Math.min(30,k/4),L=[];
   if(!len)throw new Error('开始和结束不能是同一个时间');if(k<20)throw new Error('时间段太短，放不下 '+w.n+' 次');if(k>720)throw new Error('只叫一次的话，时间段最长 12 小时');
   for(var i=0;i<w.n;i++)L.push(hhmm(a+i*k+(i?gap:0))+'-'+hhmm(a+(i+1)*k));return L.sort()}
+/* Claude 各型号的官方单价；别家的请自己填 */
+function guess(m){var T=[[/opus-5-[56]/,[4,20]],[/opus-(5$|4-[678])/,[5,25]],[/sonnet-5/,[2,10]],[/sonnet-4/,[3,15]],[/haiku-5/,[0.1,0.5]],[/haiku-4/,[1,5]],[/fable-5-2/,[8,40]],[/fable-5/,[10,50]]];for(var i=0;i<T.length;i++)if(/claude/.test(m)&&T[i][0].test(m))return T[i][1];return null}
 async function enable(){
   var url=el('bkr-url').value.trim().replace(/\/+$/,''),token=el('bkr-token').value.trim(),fid=el('bkr-fid').value;
   if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
@@ -285,7 +299,10 @@ async function enable(){
   var budget=parseInt(el('bkr-budget').value.replace(/[,，\s]/g,''),10)||40000;if(budget<5000||budget>1000000)throw new Error('每日额度请填 5000 到 1000000 之间的数字');
   var monthly=parseFloat(el('bkr-monthly').value.replace(',','.'))||10;if(monthly<1||monthly>1000)throw new Error('每月上限请填 1 到 1000 之间的数字');
   var price=(el('bkr-price').value.match(/\d+(\.\d+)?/g)||['5','30']).map(Number);if(price.length!==2||!price.every(function(x){return x>0&&x<=1000}))throw new Error('单价请填两个数字，比如 5 30');
-  var was=S,ret,next=Object.assign({},S,{url:url,token:token,fid:fid,times:times,win:keep?null:win,budget:budget,monthly:monthly,price:price,web:el('bkr-web').classList.contains('on')});
+  var pid=el('bkr-pal').value,pal=null;if(pid){var pc=cfgOf(pid),pp=(el('bkr-pprice').value.match(/\d+(\.\d+)?/g)||[]).map(Number);
+    if(pid===fid)throw new Error('朋友不能是 TA 自己，换一位');if(!pc||!pc.apiKey)throw new Error('这位朋友还没填 API Key');
+    if(pp.length!==2||!pp.every(function(x){return x>0&&x<=1000}))throw new Error('朋友的单价请填两个数字，比如 4 20');pal={fid:pid,price:pp}}
+  var was=S,ret,next=Object.assign({},S,{pal:pal,url:url,token:token,fid:fid,times:times,win:keep?null:win,budget:budget,monthly:monthly,price:price,web:el('bkr-web').classList.contains('on')});
   if(!S.on||String(times)!==String(S.times))next.since=Date.now();
   S=next;try{ret=await sync()}catch(e){S=was;throw e}
   S.on=true;save();fill();var nm=cfgName(cfgOf(fid));return !times.length?'已同步。不会自动叫醒 '+nm+'，想叫的时候去「唤醒记录」点一下。':'已同步。接下来每天'+(keep?' '+times.join('、')+' 会叫醒 '+nm:'在 '+win.a+' 到 '+win.b+' 之间，随机叫醒 '+nm+' '+win.n+' 次')+'。'+usageLine(ret,times.length,budget)}
@@ -296,6 +313,7 @@ function usageLine(r,n,b){if(!r||!r.est)return '\n云端管家还是旧版，额
 function fill(){
   sw2(el('bkr-on'),S.on);sw2(el('bkr-web'),S.web);el('bkr-url').value=S.url;el('bkr-token').value=S.token;var w=S.win||oldWin();el('bkr-wa').value=w.a;el('bkr-wb').value=w.b;el('bkr-wn').value=w.n;el('bkr-wh').textContent=S.win||!S.on?'每次的具体时刻当天随机，几次之间会错开。':'现在还是固定时间：'+S.times.join('、')+'。改了上面再保存，就变成随机。';el('bkr-budget').value=S.budget;el('bkr-monthly').value=S.monthly;el('bkr-price').value=S.price.join(' ');
   el('bkr-fid').innerHTML=_cfgs.map(function(c){return '<option value="'+esc(c.id)+'"'+(c.id===S.fid?' selected':'')+'>'+esc(cfgName(c))+'</option>'}).join('');
+  el('bkr-pal').innerHTML='<option value="">先不安排</option>'+_cfgs.filter(function(c){return c.id!==S.fid&&!c._group}).map(function(c){return '<option value="'+esc(c.id)+'"'+(S.pal&&c.id===S.pal.fid?' selected':'')+'>'+esc(cfgName(c))+'</option>'}).join('');el('bkr-pprice').value=S.pal?S.pal.price.join(' '):'';var pf=S.pal&&cfgOf(S.pal.fid);el('bkv-pal').textContent=pf?cfgName(pf):'';
   var c=cfgOf(S.fid);el('bkv-who').textContent=S.on&&c?cfgName(c)+' · 每天 '+S.times.length+' 次':'';el('bkv-cost').textContent='每月 $'+S.monthly;el('bkv-web').textContent=S.web?'开':'关';el('bkv-link').textContent=S.on?'已连接':'未连接';
   if(!busy&&S.on&&S.syncAt){el('bkr-on').closest('.tog').after(el('bkr-st'));say('上次同步：'+when(S.syncAt))}}
 
@@ -303,6 +321,7 @@ function fill(){
 function start(){
   var st=document.createElement('style');st.textContent='.mark-line[data-id$="_wk"] span{white-space:normal;overflow:visible;text-align:center;line-height:1.6}'
    +'#dw-morebox{display:none}.dw-list.more #dw-morebox{display:block;padding-left:14px}#dw-more::after{content:"";flex:none;width:7px;height:7px;margin-left:auto;border:solid var(--tx3);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);transition:transform .2s}.dw-list.more #dw-more::after{transform:rotate(135deg)}'
+   +'.bkh-d{border-bottom:1px solid var(--line);padding-bottom:12px}.bkh-d summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 2px 2px;cursor:pointer;list-style:none}.bkh-d summary::-webkit-details-marker{display:none}.bkh-d summary b{font-weight:600}.bkh-d summary i{font-size:.76rem;color:var(--tx2)}.bkh-d .bkl-n{margin-left:2px}.bkh-d .bkl-n.ta p{padding-left:10px;border-left:3px solid var(--acc)}'
    +'#bkp{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--sheet);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:var(--tx)}.bkp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + var(--satR)) 14px 10px;border-bottom:1px solid var(--line)}.bkp-h b{flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bkp-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px calc(24px + var(--sab))}#bkp details{border-bottom:1px solid var(--line)}#bkp details details{border:0}#bkp summary{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:14px 2px;cursor:pointer;list-style:none}#bkp summary::-webkit-details-marker{display:none}#bkp summary b{overflow-wrap:anywhere;font-weight:600}#bkp i{font-style:normal;font-size:.76rem;color:var(--tx2);flex:none}.bkp-tx{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:0 2px 18px;font-size:.94rem}.bks{padding-top:4px!important;padding-bottom:4px!important}#bt-card .card+.card{margin-top:12px}.bks>*+*{border-top:1px solid var(--line)}.bks summary,.bks-go{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;padding:15px 2px;cursor:pointer;list-style:none;background:none;border:0;color:var(--tx);font:inherit;text-align:left}.bks-go+.bks-go{border-top:1px solid var(--line)}.bks summary::-webkit-details-marker{display:none}.bks summary>span,.bks-go>span{flex:1}.bks summary i{font-style:normal;font-size:.78rem;color:var(--tx2);text-align:right;overflow-wrap:anywhere}.bks summary::after,.bks-go::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border:solid var(--tx3);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);transition:transform .2s}.bks details[open]>summary::after{transform:rotate(135deg)}.bks-b{padding:0 2px 16px}.bks-b .f-group{margin:0 0 14px}.bks-b .f-group:last-child{margin-bottom:0}.bks-b .tog{margin:0;padding:0;border:0}.bks-b .hint{margin:0 0 12px}.bks-b>.hint:last-child{margin-bottom:0}.bks-r{display:flex;flex-wrap:wrap;gap:8px}.bks-save{padding:16px 0 12px}.bks-save .btn{flex:1}#bkr-st{white-space:pre-line;margin:10px 0!important;overflow-wrap:anywhere;border:0}#bkr-st:empty{display:none}#bkr-roff,#bkr-rlib{display:none}.bks-c u,.bkl-f u{flex:none;width:10px;height:10px;border-radius:50%;text-decoration:none}#bkh{display:none!important}#bkh.on{display:flex!important}#bkh-b h4{margin:22px 0 2px;font-size:.8rem;font-weight:600;color:var(--tx2)}#bkh .bks-l blockquote{margin:8px 0 0;padding:1px 0 1px 12px;border-left:3px solid var(--acc);font-size:.9rem;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}#bkh i{font-style:normal}#bkh,#bkl{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--sheet);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:var(--tx)}#bkh-b,#bkl-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 18px calc(32px + var(--sab))}#bkl i,#bkl em{font-style:normal}#bkl-t{font-weight:600}.bkl-s{display:flex;justify-content:space-between;gap:10px;padding:4px 2px 18px}.bkl-s div{min-width:0}.bkl-s b{display:block;font-size:1.25rem;font-weight:600}.bkl-s i{font-size:.72rem;color:var(--tx2)}.bkl-f{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;margin:0 -18px;padding-left:18px;padding-right:18px;scrollbar-width:none}.bkl-f::-webkit-scrollbar{display:none}.bkl-f button{flex:none;display:flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--tx2);font:inherit;font-size:.8rem;cursor:pointer}.bkl-f .on{border-color:var(--acc);color:var(--acc);font-weight:600}.bkl-k{display:flex;gap:14px;width:100%;padding:14px 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.bkl-k>span:last-child,.bkl-h>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;justify-content:center;align-items:flex-start}.bkl-k b,.bkl-h b{font-weight:600;line-height:1.45;overflow-wrap:anywhere}.bkl-k i,.bkl-h i{font-size:.76rem;color:var(--tx2);line-height:1.5}#bkl .bkl-p{color:var(--tx3)}.bkl-c{position:relative;flex:none;width:52px;height:74px;border-radius:6px;overflow:hidden;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;text-align:center}.bkl-c em{font-size:.66rem;line-height:1.4;padding:4px;color:var(--tx2)}.bkl-c img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.bkl-c.big{width:78px;height:112px}.bkl-h{display:flex;gap:16px;padding-bottom:18px}.bkl-h b{font-size:1.1rem}.bkl-h a{margin-top:6px;text-decoration:none}.bkl-i{padding-bottom:14px;font-size:.84rem;color:var(--tx2)}.bkl-i summary{cursor:pointer}.bkl-i p{line-height:1.8;white-space:pre-line;margin:8px 0 0}#bkl h4{margin:20px 0 4px;font-size:.8rem;font-weight:600;color:var(--tx2)}.bkl-m{padding:14px 0 16px;border-bottom:1px solid var(--line)}.bkl-m>small{display:block;font-size:.72rem;color:var(--tx2);margin-bottom:8px}.bkl-m blockquote{margin:0;padding:1px 0 1px 13px;border-left:3px solid var(--h);font-size:.98rem;line-height:1.85;overflow-wrap:anywhere;white-space:pre-line;-webkit-user-select:text;user-select:text}.bkl-n{margin:12px 0 0 16px}.bkl-n div{display:flex;justify-content:space-between;font-size:.72rem;color:var(--tx2)}.bkl-n b{font-weight:600}.bkl-n.ta b{color:var(--acc)}.bkl-n p{margin:3px 0 0;font-size:.88rem;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}.bkl-0{text-align:center;margin-top:18vh!important;line-height:1.9}#bkr-rc .hint{margin:12px 0 4px}.bks-c{display:flex;align-items:center;gap:10px;padding:6px 0}.bks-c p{flex:1;margin:0;font-size:.82rem;line-height:1.6;color:var(--tx)}.bks-c .btn{flex:none;padding:7px 14px}#bkr-wh:empty{display:none}.bkr-w{display:flex;align-items:center;gap:10px}.bkr-w input{flex:1;min-width:0;width:100%;-webkit-appearance:none;appearance:none;min-height:46px;text-align:center}.bkr-w span{color:var(--tx2);font-size:.86rem}#bkr-ph{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#bkr-ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block}#bt-card>.sec-label+.card .tog{border:0;padding:0 0 14px}.bks-l{padding:10px 0}.bks-l+.bks-l{border-top:1px dashed var(--line)}.bks-l div{display:flex;justify-content:space-between;font-size:.72rem;color:var(--tx3);margin-bottom:3px}.bks-l p{margin:0;font-size:.86rem;line-height:1.65;color:var(--tx);overflow-wrap:anywhere}.bkp-src{font-size:.78rem;color:var(--tx2);padding:0 2px 16px}.bkp-src a{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}';document.head.appendChild(st);
   card();
   var old=el('sec-api-presence');if(old){var ln=document.createElement('div');ln.className='card bks';ln.innerHTML='<button type="button" class="bks-go"><span>管家搬到左侧菜单了</span></button>';ln.firstChild.addEventListener('click',function(){openHub('set')});old.insertBefore(ln,old.firstChild)}

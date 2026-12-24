@@ -35,7 +35,7 @@ test('到点判断：夏令时、跨零点、只叫一次、不补叫', () => {
   assert.equal(dueSlot({ ...p, on: false }, {}, at('2026-12-23T09:03:00Z')), null);
 });
 test('回复解析', () => {
-  const none = { parts: [], note: '', writes: [], next: 0, look: false, album: false, book: false, views: [] };
+  const none = { parts: [], note: '', writes: [], next: 0, look: false, album: false, book: false, views: [], friend: '' };
   assert.equal(parseReply('<look/>').look, true); assert.equal(parseReply('<page title="a">写 <look/> 这个词</page>').look, false);
   assert.deepEqual(parseReply('<think>要不要 <rest/>？还是说吧</think><say>早</say>').parts, ['早']);
   assert.deepEqual(parseReply('<rest/>'), none); assert.deepEqual(parseReply('<pass/>'), none);
@@ -290,6 +290,23 @@ function decrypt(ecdh, auth, buf) {
   d.setAuthTag(ct.subarray(-16)); const p = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]);
   assert.equal(p.at(-1), 2); return p.subarray(0, -1).toString();
 }
+test('和朋友聊：来回有上限、朋友看不到私事、记录加密、一周最多三次', async () => {
+  const env = mkEnv(), b = sync(); env.FAST = 1; b.snapshot.sys = '秘密人设'; b.snapshot.pal = { fid: 'p1', name: '小克', sys: '', price: [4, 20], api: { fmt: 'anthropic', url: 'https://pal.example/v1/messages', model: 'claude-opus-5-5', key: 'sk-pal' } };
+  assert.equal((await call(env, '/sync', { ...b, snapshot: { ...b.snapshot, pal: { ...b.snapshot.pal, price: [0, 1] } } })).status, 400); assert.equal((await call(env, '/sync', b)).status, 200);
+  const vec = [], pal = []; let mode = 'on', fail = false;
+  mockApi((u, o) => { const j = JSON.parse(o.body);
+    if (u.includes('pal.example')) { pal.push(j); return fail ? new Response('bad key', { status: 401 }) : Response.json({ content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '回' + pal.length }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 } }); }
+    const t = j.messages[j.messages.length - 1].content; vec.push(t);
+    return reply(t.includes('【醒来】') ? (t.includes('<friend>') ? '<friend>你好呀</friend>' : '<rest/>') : t.includes('先聊到这里') ? '<page title="聊天">记一点</page><note>聊得不错</note>' : mode === 'stop' ? '<rest/>' : '<friend>接着说</friend>'); });
+  const r = await call(env, '/wake', {}); assert.equal(r.result, 'pass'); assert.equal(r.chat, 6); assert.equal(pal.length, 3); assert.equal(vec.length, 4); assert.equal(r.detail, '');
+  assert.ok(!JSON.stringify(pal).includes('秘密人设') && !JSON.stringify(pal).includes('晚安')); assert.deepEqual(pal[0].output_config, { effort: 'low' }); assert.equal(pal[0].max_tokens, 2000);
+  const got = await call(env, '/pages?fid=f1'); assert.deepEqual(got.chats[0].turns.map(t => t.p), [0, 1, 0, 1, 0, 1]); assert.equal(got.list[0].title, '聊天'); assert.ok(!env.m.get('chats:f1').includes('你好'));
+  assert.ok((await call(env, '/log')).usage.cost >= 3 * (1000 * 4 + 100 * 20) / 1e6);
+  mode = 'stop'; assert.equal((await call(env, '/wake', {})).chat, 2); assert.match(pal[3].messages[0].content, /你们上次聊的/); assert.match(vec[4], /上次（/);
+  fail = true; const bad = await call(env, '/wake', {}); assert.equal(bad.result, 'pass'); assert.equal(bad.chat, undefined); assert.match(bad.detail, /401/); assert.ok(env.m.has('palhold')); assert.equal((await call(env, '/pages?fid=f1')).chats.length, 2);
+  fail = false; await call(env, '/wake', {}); vec.length = 0; await call(env, '/wake', {}); assert.ok(!vec[0].includes('<friend>'));   // 一周三次用完，不再提
+  await call(env, '/erase', {}); assert.deepEqual([...env.m.keys()].filter(k => k !== 'usage' && k !== 'vapid'), []);
+});
 test('推送：内容可解、VAPID 签名有效、失效订阅会移除', async () => {
   const env = mkEnv(), ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys(); const auth = crypto.randomBytes(16);
   const sub = { endpoint: 'https://push.example/abc', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: auth.toString('base64url') } };
