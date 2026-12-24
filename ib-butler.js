@@ -178,10 +178,10 @@ function shut(){if(el('bkh'))el('bkh').classList.remove('on');['bkp','bkl'].forE
 function route(r){shut();_ibRouteGo(r)}
 async function loadLog(){if(!S.on)return;var b=el('bkr-loglist');if(!b.innerHTML)b.innerHTML='<p class="hint bkl-0">正在取…</p>';
   try{var g=await api('/log'),u=g.usage||{},M=(await dbGetAll('chatMessages')).filter(function(m){return /_bt$/.test(m.id)}),up=g.log.filter(function(r){return r.result==='sent'||r.result==='pass'}),D=function(t){return new Date(t).toDateString()},now=Date.now(),wk=up.filter(function(r){return now-r.at<6048e5}),last='';
-    el('bkh-s').innerHTML=[[up.filter(function(r){return D(r.at)===D(now)}).length+' 次','今天醒来'],[wk.length+' 次','近七天，找你 '+wk.filter(function(r){return r.result==='sent'}).length+' 次'],['约 '+(u.cost||0).toFixed(2)+' 欧','本月，上限 '+u.monthly]].map(function(x){return '<div><b>'+esc(x[0])+'</b><i>'+esc(x[1])+'</i></div>'}).join('');
+    el('bkh-s').innerHTML=[[up.filter(function(r){return D(r.at)===D(now)}).length+' 次','今天醒来'],[wk.length+' 次','近七天，找你 '+wk.filter(function(r){return r.result==='sent'}).length+' 次'],['约 $'+(u.cost||0).toFixed(2),'本月，上限 $'+u.monthly]].map(function(x){return '<div><b>'+esc(x[0])+'</b><i>'+esc(x[1])+'</i></div>'}).join('');
     b.innerHTML=g.log.map(function(r){var d=new Date(r.at),h=D(r.at)===D(now)?'今天':D(r.at)===D(now-864e5)?'昨天':(d.getMonth()+1)+'月'+d.getDate()+'日',s=h!==last?'<h4>'+h+'</h4>':'';last=h;
       var T=r.result==='sent'?M.filter(function(m){return m.friendId===(r.fid||S.fid)&&m.timestamp>=r.at&&m.timestamp<=r.at+(r.ms||0)+1000}).sort(function(x,y){return x.timestamp-y.timestamp}):[];
-      return s+'<div class="bks-l"><div><span>'+hm(r.at)+(r.kind==='manual'?' · 手动':'')+'</span><span>'+(r.cost?'约 '+r.cost.toFixed(3)+' 欧':'')+'</span></div><p>'+esc(outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'})))+'</p>'+T.map(function(m){return '<blockquote>'+esc(m.content)+'</blockquote>'}).join('')+'</div>'}).join('')||'<p class="hint bkl-0">还没有唤醒过。</p>'
+      return s+'<div class="bks-l"><div><span>'+hm(r.at)+(r.kind==='manual'?' · 手动':'')+'</span><span>'+(r.cost?'约 $'+r.cost.toFixed(3):'')+'</span></div><p>'+esc(outcome(r,cfgName(cfgOf(r.fid||S.fid)||{provider:'custom'})))+'</p>'+T.map(function(m){return '<blockquote>'+esc(m.content)+'</blockquote>'}).join('')+'</div>'}).join('')||'<p class="hint bkl-0">还没有唤醒过。</p>'
   }catch(e){b.innerHTML='<p class="hint bkl-0">没取到：'+esc(e.message)+'</p>'}}
 function card(){
   if(el('bt-card'))return;
@@ -195,7 +195,7 @@ function card(){
    +'<div class="card bks">'+fold('read','一起读书','<p class="hint">连上微信读书后，TA 会知道你最近在读什么。普通划线 TA 想看才看；用你选定的颜色划的，会请 TA 先说自己的看法，你写的想法等 TA 说完再给。设为私密的书不会给 TA。</p><div id="bkr-rk">'+fg('微信读书钥匙','wrk- 开头；只存在你自己的管家里','<input type="password" id="bkr-rkey" autocapitalize="off" autocomplete="off" spellcheck="false">')+'</div><div class="bks-r">'+btn('bkr-rgo','连接')+btn('bkr-rlib','打开书房')+btn('bkr-roff','断开')+'</div><div id="bkr-rc"></div>')+fold('photo','给 TA 看的照片','<p class="hint">挑几张放在这里，最多 4 张。TA 醒来时知道有照片，想看才会打开；看过就从云端删掉，七天没看也会删。照片会先缩小、去掉拍摄地点，打开时会发给 TA 用的模型。</p><div class="bks-r">'+btn('bkr-padd','从手机相册里挑')+btn('bkr-pclear','全部收回')+'</div><div id="bkr-ph"></div><input type="file" id="bkr-pfile" accept="image/*" multiple hidden>')+'</div>'
    +'<div class="card bks">'
    +fold('who','叫醒谁，什么时候',fg('叫醒谁','','<div class="sel"><select id="bkr-fid"></select></div>')+fg('在什么时间段里','','<div class="bkr-w"><input type="time" id="bkr-wa"><span>到</span><input type="time" id="bkr-wb"></div>')+fg('每天叫醒几次','','<div class="sel"><select id="bkr-wn">'+[0,1,2,3,4,5].map(function(n){return '<option value="'+n+'">'+(n?n+' 次':'0 次（只手动叫醒）')+'</option>'}).join('')+'</select></div>')+'<p class="hint" id="bkr-wh"></p>')
-   +fold('cost','额度',fg('每月最多花多少','欧；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
+   +fold('cost','额度',fg('每月最多花多少','美元；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','美元，每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
    +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。只支持 OpenAI 官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
    +fold('health','健康小结','<p class="hint">由 iPhone 的快捷指令送来，只留最近一次，TA 醒来时能看到。</p><div class="bks-r">'+btn('bkr-hcopy','复制地址')+btn('bkr-hclear','删除')+'</div>')
    +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔名字和时间。快捷指令加了截屏的话，每天最多随机截两张，在手机上转成文字再送来，图片不上传。TA 知道有这份记录，想看才会看到，每天最多翻一次；截到的字看过就删，其余三天后消失。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-snext','试截一张')+btn('bkr-sclear','清空')+'</div>')
@@ -291,12 +291,12 @@ async function enable(){
   S.on=true;save();fill();var nm=cfgName(cfgOf(fid));return !times.length?'已同步。不会自动叫醒 '+nm+'，想叫的时候去「唤醒记录」点一下。':'已同步。接下来每天'+(keep?' '+times.join('、')+' 会叫醒 '+nm:'在 '+win.a+' 到 '+win.b+' 之间，随机叫醒 '+nm+' '+win.n+' 次')+'。'+usageLine(ret,times.length,budget)}
 function usageLine(r,n,b){if(!r||!r.est)return '\n云端管家还是旧版，额度暂时不生效。';
   var max=r.est+r.outMax;return '\n每次最多约 '+max+' token，'+n+' 次最多约 '+max*n+'；每日上限 '+b+(max*n>b?'，后面几次可能因为额度不够而不叫醒。':'。')
-  +(r.web===undefined?'':r.web?'\n上网已开：上网的那次最多约 '+r.webCost.toFixed(2)+' 欧。':S.web?'\n上网没开：这位 TA 用的不是 OpenAI 官方接口。':'')
-  +(r.usage&&r.maxCost?'\n每次最多约 '+r.maxCost.toFixed(2)+' 欧；本月自主活动约 '+r.usage.cost.toFixed(2)+' / '+r.usage.monthly+' 欧。':'')}
+  +(r.web===undefined?'':r.web?'\n上网已开：上网的那次最多约 $'+r.webCost.toFixed(2)+'。':S.web?'\n上网没开：这位 TA 用的不是 OpenAI 官方接口。':'')
+  +(r.usage&&r.maxCost?'\n每次最多约 $'+r.maxCost.toFixed(2)+'；本月自主活动约 $'+r.usage.cost.toFixed(2)+' / $'+r.usage.monthly+'。':'')}
 function fill(){
   sw2(el('bkr-on'),S.on);sw2(el('bkr-web'),S.web);el('bkr-url').value=S.url;el('bkr-token').value=S.token;var w=S.win||oldWin();el('bkr-wa').value=w.a;el('bkr-wb').value=w.b;el('bkr-wn').value=w.n;el('bkr-wh').textContent=S.win||!S.on?'每次的具体时刻当天随机，几次之间会错开。':'现在还是固定时间：'+S.times.join('、')+'。改了上面再保存，就变成随机。';el('bkr-budget').value=S.budget;el('bkr-monthly').value=S.monthly;el('bkr-price').value=S.price.join(' ');
   el('bkr-fid').innerHTML=_cfgs.map(function(c){return '<option value="'+esc(c.id)+'"'+(c.id===S.fid?' selected':'')+'>'+esc(cfgName(c))+'</option>'}).join('');
-  var c=cfgOf(S.fid);el('bkv-who').textContent=S.on&&c?cfgName(c)+' · 每天 '+S.times.length+' 次':'';el('bkv-cost').textContent='每月 '+S.monthly+' 欧';el('bkv-web').textContent=S.web?'开':'关';el('bkv-link').textContent=S.on?'已连接':'未连接';
+  var c=cfgOf(S.fid);el('bkv-who').textContent=S.on&&c?cfgName(c)+' · 每天 '+S.times.length+' 次':'';el('bkv-cost').textContent='每月 $'+S.monthly;el('bkv-web').textContent=S.web?'开':'关';el('bkv-link').textContent=S.on?'已连接':'未连接';
   if(!busy&&S.on&&S.syncAt){el('bkr-on').closest('.tog').after(el('bkr-st'));say('上次同步：'+when(S.syncAt))}}
 
 /* ── 启动 ── */
