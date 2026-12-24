@@ -4306,7 +4306,7 @@ window._ibSplashRun();
         <p><strong>迷你播放器</strong>：歌名旁「一起听」双爱心边的小图标打开；离开音乐页后屏幕留一枚小唱机，点它回来，按住可拖动。</p>
         <p><strong>手机不给力时</strong>：开 Visual 里的「减少动效」，听歌界面会整套走轻量路径——封面大模糊背景改静态淡色、玻璃条不再实时模糊、黑胶不转、唱臂与心跳不动，迷你播放器也不透明；网易云的播放队列超过 60 首时分批画出来，不会一次卡住。</p>
         <p><strong>日历 App</strong>（Desk 图标）：顶部是你与 TA 的双人名片与相伴天数，‹ › 切换 AI；日程按今天 / 7 天内 / 之后 / 已过去分组，右上「＋」新建、点行编辑；与月历挂件和 AI 的日历共用同一份数据。</p>
-        <p><strong>底部分区栏</strong>：每个页面各自不同，用于在该页面内部切换分区。Home 页在 Desk 桌面、Space 名片与 Beyond AI 名片三个面板间切换，设置从第四格进入。</p>
+        <p><strong>底部分区栏</strong>：每个页面各自不同，用于在该页面内部切换分区。Home 页依次是 Desk 桌面、聊天、Friends（AI 名片）与设置；Space 名片在左侧菜单的「更多」里，也可以从桌面的「名片」图标进入。</p>
       </div>
       <div class="g-sec">
         <h3>触屏手势</h3>
@@ -4851,7 +4851,7 @@ self.addEventListener(&#x27;fetch&#x27;,function(e){
         <p><strong>迷你播放器</strong>：歌名右侧「一起听」双爱心旁的小图标。打开后离开 MUSIC 界面，屏幕上会留一枚液态玻璃小唱机——有封面就整盘贴着封面转、唱臂落盘，旁边是曲名、歌手和当前一句歌词；点它回到 MUSIC，按住可以拖到屏幕任意位置（位置记住）。MUSIC 打开、锁屏中或没有曲目时自动收起；开了「减少动效」它就是不透明的、唱片不转。开关记住，下次打开还在。</p>
         <p><strong>手机不给力时</strong>：开 Visual 里的「减少动效」，听歌界面会整套走轻量路径——封面大模糊背景改静态淡色、玻璃条不再实时模糊、黑胶不转、唱臂与心跳不动，迷你播放器也不透明；网易云的播放队列超过 60 首时分批画出来，不会一次卡住。</p>
         <p><strong>日历 App（Desk 图标）</strong>：照桌面端 Calendar 悬浮窗的日程页设计。顶部是你与 AI 的双人名片：两枚头像并排、由一条单色连线牵起（线条绕成一笔画的爱心；流光沿「头像环 → 爱心 → 另一枚头像环」的闭合轨道巡回，头尾相接），下方依次是「你 & TA」、Together for N days、相遇纪念日与周年倒计时；‹ › 切换本站与每位 AI（与本站那张右侧是站点图标）；下方日程按「今天 / 7 天内 / 之后 / 已过去」分组成卡片列表：每行左侧日期方块上方大号显示日、下方标注英文月份缩写，显示下一次发生的日子并按类型着色（计划蓝、纪念与生日粉、备忘灰、相遇金）。标题行右侧是倒计时胶囊，带时间的事项时间跟在标题后面。第二行以带小图标的类型标签开头，后接日期、重复与提醒明细，备注单独成行。右上「＋」新建、点行编辑、点 ✕ 删除，与桌面月历挂件和 AI 的日历标签共用同一份数据。</p>
-        <p><strong>底部分区栏</strong>：每个页面各自不同，用于在该页面内部切换分区。Home 页在 Desk 桌面、Space 名片与 Beyond AI 名片三个面板间切换，设置从第四格进入。</p>
+        <p><strong>底部分区栏</strong>：每个页面各自不同，用于在该页面内部切换分区。Home 页依次是 Desk 桌面、聊天、Friends（AI 名片）与设置；Space 名片在左侧菜单的「更多」里，也可以从桌面的「名片」图标进入。</p>
       </div>
       <div class="g-sec">
         <h3>触屏手势</h3>
@@ -8983,6 +8983,7 @@ const IC={grps:'<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h6A2.5 2.5 0 0 1 15 6.5V10a2.
   pwa:'<rect x="6.5" y="3" width="11" height="18" rx="2.8"/><path d="M12 9.5v5M9.5 12h5"/>',/* v89-m：PWA 专属图标（手机+加号=添加到主屏），修复与「数据」共用 io 图标的撞车 */
   note:'<path d="M6 3.5h9L19 8v12.5H6z"/><path d="M14 3.5V8h5M9 12h7M9 16h5"/>',
   book:'<path d="M5 4.5h11a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z"/><path d="M18 19.5H7.5a2.5 2.5 0 0 0 0 5H18"/>',
+  chatb:'<path d="M12 3.9a7.7 7.7 0 0 1 7.7 7.7 7.7 7.7 0 0 1-7.7 7.7c-1.1 0-2.2-.2-3.1-.7L5 20.2l.8-3.7A7.7 7.7 0 0 1 4.3 11.6 7.7 7.7 0 0 1 12 3.9z"/>',
   mod:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
   cr:'<circle cx="12" cy="12" r="8.5"/><path d="M15 9.6a3.6 3.6 0 1 0 0 4.8"/>',/* v104-m：版权信息 © 图标 */
@@ -8990,7 +8991,7 @@ const IC={grps:'<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h6A2.5 2.5 0 0 1 15 6.5V10a2.
 };
 const DOCKS={
   guide:[{k:'top',t:'总览',i:'book'},{k:'mod',t:'模块',i:'mod'},{k:'api',t:'接口教程',i:'api'},{k:'data',t:'数据',i:'io'},{k:'author',t:'版权信息',i:'cr'}],/* v14：PWA 部署教程页 → v89-m：PWA 改专属图标，不再与「数据」撞车 */
-  profile:[{k:'cal',t:'Desk',i:'desk'},{k:'card',t:'Space',i:'user'},{k:'api',t:'Friends',i:'frd'},{k:'set',t:'设置',i:'set',act:'set'}],/* v84-m r5：主页下栏 Profile→Space、Beyond→Circle（任务 3） */
+  profile:[{k:'cal',t:'Desk',i:'desk'},{k:'chat',t:'聊天',i:'chatb',act:'gotochat'},{k:'api',t:'Friends',i:'frd'},{k:'set',t:'设置',i:'set',act:'set'}],/* v84-m r5：主页下栏 Profile→Space、Beyond→Circle（任务 3） */
   blog:[{k:'list',t:'日志',i:'book'},{k:'new',t:'写日志',i:'note',act:'blognew'},{k:'coread',t:'共读间',i:'open',act:'coread'},{k:'diary',t:'密码日记本',i:'lock',act:'blogdiary'}],/* v50-m：Blog 移植 */
   letters:[{k:'box',t:'信箱',i:'note'}],
   chat:[{k:'list',t:'对话',i:'list'},{k:'grp',t:'群聊',i:'grps'},{k:'fav',t:'收藏夹',i:'star',act:'fav'},{k:'arch',t:'归档',i:'arch'}],/* v194-p：+收藏夹（act 直开收藏页，不切分区） *//* v58-m：老按日「记录」分区移除，聊天记录管理统一在 Data·备份（照电脑端） *//* v49i-m：群聊独立分类 */
@@ -9312,6 +9313,7 @@ function dockAction(a){
   else if(a==='blogdiary')blogToggleDiary();
   else if(a==='gotodata')navTo('data');
   else if(a==='gotoapi')navTo('api');
+  else if(a==='gotochat')navTo('chat');/* 主页下栏第二格；Space 挪进左侧菜单「更多」（ib-butler.js） */
 }
 function showSec(){
   try{if(window._dkEditExit)window._dkEditExit()}catch(e){}/* v154-p：#2 换页/切区即退出 Desk 编辑态 */
