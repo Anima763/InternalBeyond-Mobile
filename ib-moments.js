@@ -1,13 +1,13 @@
 /* IB 日历 · 我们
    日历里的私密一页：点一下才记，记哪天、和谁、感觉、一句话。不自动判断，不评分，不提醒。
    单独存在 apiSettings 的 usMoments（跟着 IB 的备份走），不进日程表，所以日程提醒、群聊、管家都读不到；
-   只有打开「让 TA 知道」后，和那一位一对一聊天时才附一小段。和 index.html 分开放，方便以后更新 IB 本体。 */
+   聊天时也不附带；只有到了用户自己定的次数或天数，才在主窗口的一条消息里告诉那一位一次，只给数字。和 index.html 分开放，方便以后更新 IB 本体。 */
 (function(){'use strict';
 var D=null,Y=0,M=0,ED=null,FEEL=['温柔','热烈','安心','玩闹','想念','疲惫'];
 var HEART='<path d="M12 19.6C7.2 16.4 4.6 13.3 4.6 9.9a3.9 3.9 0 0 1 7.4-1.7 3.9 3.9 0 0 1 7.4 1.7c0 3.4-2.6 6.5-7.4 9.7z"/>';
 function el(i){return document.getElementById(i)}
 function E(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-async function get(){if(!D){var r=await dbGet('apiSettings','usMoments')||{};D={id:'usMoments',list:Array.isArray(r.list)?r.list:[],tell:r.tell===true,dot:r.dot!==false}}return D}
+async function get(){if(!D){var r=await dbGet('apiSettings','usMoments')||{};D={id:'usMoments',list:Array.isArray(r.list)?r.list:[],max:+r.max||0,gap:+r.gap||0,told:r.told||{},dot:r.dot!==false}}return D}
 async function put(){await dbPut('apiSettings',D)}
 function ais(){return _cfgs.filter(function(c){return !c._group})}
 function vec(){var f='';try{f=JSON.parse(localStorage.getItem('ib_butler')||'{}').fid||''}catch(e){}return ais().some(function(c){return c.id===f})?f:(ais()[0]||{}).id||''}
@@ -34,14 +34,14 @@ window._ibMmtPaint=async function(){
   h+='</div></div>';
   var L=D.list.filter(function(r){return r.date.slice(0,7)===ymd(new Date(Y,M,1)).slice(0,7)}).sort(function(x,y){return (y.date+(y.time||'')).localeCompare(x.date+(x.time||''))});
   h+=L.length?'<div class="ca-grp mmt-l">'+L.map(row).join('')+'</div>':'<p class="mmt-e">'+(D.list.length?'这个月还没有记录。':'点日历上的一天，记下你们的时刻。')+'</p>';
-  h+='<details class="mmt-o"><summary>谁能看到</summary><div class="ca-grp mmt-w">'
-    +'<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 知道</div><div class="tog-s">打开后，和 TA 一对一聊天时，会带上最近的日期、次数和你写的话。只给那一位，群聊、管家和通知不会附带。关掉后不再附带，但已经聊过的那几条里还留着。</div></div><div class="sw2'+(D.tell?' on':'')+'" id="mmt-tell"></div></div>'
+  h+='<details class="mmt-o"><summary>提醒</summary><div class="ca-grp mmt-w">'
+    +'<p>什么样算多、算少，由你定。到了就让 TA 知道一次，要不要提、怎么提由 TA 自己决定。空着就不提醒。</p><label class="mmt-lim">一个月超过 <input id="mmt-max" type="number" inputmode="numeric" min="1" max="99" value="'+(D.max||'')+'"> 次</label><label class="mmt-lim">超过 <input id="mmt-gap" type="number" inputmode="numeric" min="1" max="365" value="'+(D.gap||'')+'"> 天没有</label><p>TA 只会收到次数或天数，看不到你写的话。按你记下的算，忘了记也会算作没有。</p>'
     +'<div class="tog"><div class="tog-m"><div class="tog-t">桌面月历显示小点</div><div class="tog-s">只是一个小点，不写是什么。</div></div><div class="sw2'+(D.dot?' on':'')+'" id="mmt-dot"></div></div></div></details>';
   var open=b.querySelector('.mmt-o[open]');b.innerHTML=h;if(open)b.querySelector('.mmt-o').open=true;
   b.querySelectorAll('[data-m]').forEach(function(x){x.addEventListener('click',function(){M+=+x.dataset.m;if(M<0){M=11;Y--}if(M>11){M=0;Y++}_ibMmtPaint()})});
   b.querySelectorAll('[data-d]').forEach(function(x){x.addEventListener('click',function(){pickDay(x.dataset.d)})});
   b.querySelectorAll('[data-r]').forEach(function(x){x.addEventListener('click',function(){edit(D.list.find(function(r){return r.id===x.dataset.r}))})});
-  el('mmt-tell').addEventListener('click',async function(){D.tell=this.classList.toggle('on');await put()});
+  [['max',99],['gap',365]].forEach(function(k){el('mmt-'+k[0]).addEventListener('change',async function(){var v=Math.min(k[1],Math.max(0,Math.floor(+this.value||0)));this.value=v||'';D[k[0]]=v;await put();toast(v?'到了会让 TA 知道':'不提醒了')})});
   el('mmt-dot').addEventListener('click',async function(){D.dot=this.classList.toggle('on');await put();dots()})};
 function row(r){return '<button type="button" class="mmt-r" data-r="'+E(r.id)+'"><span class="d"><b>'+(+r.date.slice(8))+'</b>'+(r.time?'<i>'+E(r.time)+'</i>':'')+'</span><span class="t"><b>'+E([r.feel,ais().length>1?nameOf(r.who):''].filter(Boolean).join(' · ')||'记了一次')+'</b>'+(r.note?'<i>'+E(r.note)+'</i>':'')+'</span></button>'}
 function pickDay(iso){var L=on(iso);if(!L.length){edit(null,iso);return}
@@ -72,15 +72,25 @@ function inDay(iso){var b=el('day-body');if(!b||iso>ymd(new Date()))return;var L
   d.querySelectorAll('[data-r]').forEach(function(x){x.addEventListener('click',function(){closeSheets();edit(D.list.find(function(r){return r.id===x.dataset.r}))})});
   d.querySelector('.mmt-a').addEventListener('click',function(){closeSheets();edit(null,iso)})}
 
-/* ── 让 TA 知道（默认关） ── */
-window._ibMmtTail=async function(cfg){await get();if(!D.tell||!cfg||cfg._group)return '';var T=ymd(new Date()),L=D.list.filter(function(r){return r.who===cfg.id&&r.date<=T}).sort(function(a,b){return (b.date+(b.time||'')).localeCompare(a.date+(a.time||''))});if(!L.length)return '';
-  var s=stats(L,T),u=_amUserName();return '【你和'+u+'的亲密时刻】'+u+'自己记在日历里、愿意让你知道的，很私密。不用主动报次数或日期，也不用每次提起；聊到了再自然地接。\n最近一次：'+s.last+'（'+agoTx(s.ago)+'）；这个月 '+s.month+' 次。'
-    +L.filter(function(r){return r.feel||r.note}).slice(0,3).map(function(r){return '\n- '+r.date+(r.feel?' '+r.feel:'')+(r.note?'：'+r.note.slice(0,120):'')}).join('')};
+/* ── 提醒：平时返回空；到了用户定的数，只附在一条消息里（m 记着是哪条，重试、重新生成时还带）。
+   偏多：每个月一次；隔太久：到下次有新记录前一次 ── */
+function due(L,today,max,gp,told,m){
+  var s=stats(L,today),out=[],nt=Object.assign({},told);
+  function once(k,key){var t=told[k];if(t&&t.k===key&&t.m!==m)return false;nt[k]={k:key,m:m};return true}
+  if(max&&s.month>max&&once('max',today.slice(0,7)))out.push('这个月到今天 '+s.month+' 次，超过了 '+max+' 次');
+  if(gp&&s.ago>gp&&once('gap',s.last))out.push('距离上一次已经 '+s.ago+' 天，超过了 '+gp+' 天');
+  return {out:out,told:nt}}
+window._ibMmtT.due=due;
+window._ibMmtTail=async function(cfg,msgs){await get();if(!(D.max||D.gap)||!cfg||cfg._group)return '';
+  var u=(msgs||[]).filter(function(m){return m.role==='user'}).pop();if(!u||!u.id)return '';
+  var r=due(D.list.filter(function(x){return x.who===cfg.id}),ymd(new Date()),D.max,D.gap,D.told[cfg.id]||{},u.id);if(!r.out.length)return '';
+  D.told[cfg.id]=r.told;await put();var n=_amUserName();
+  return '【你和'+n+'的亲密时刻】'+n+'自己在日历里记着，也自己定了多少算多、多久算久，到了就让你知道一次：'+r.out.join('；')+'。只算记下来的，可能有漏记。这不是任务：要不要说、现在说还是晚点说、怎么说，看你们正在聊什么，由你决定。'};
 
 function start(){
   var st=document.createElement('style');st.textContent='#ca-uscroll{display:none}#cal-app.ca-us #ca-uscroll{display:block}#cal-app.ca-us #ca-escroll{display:none}#ca-uscroll i,#day-body .mmt-l i{font-style:normal}.mmt-s{display:flex;gap:10px;padding:10px 8px 18px}.mmt-s div{flex:1;min-width:0}.mmt-s div:last-child{flex:1.35}.mmt-s b{display:block;font-size:1.15rem;font-weight:600;color:var(--tx)}.mmt-s i{font-size:.7rem;color:var(--tx2)}'
    +'.mmt-c{padding:8px 10px 14px}.mmt-n{display:flex;align-items:center;justify-content:space-between}.mmt-n b{font-size:.92rem;font-weight:600;color:var(--tx)}.mmt-n button{width:44px;height:44px;border:0;background:none;color:var(--tx2);cursor:pointer;padding:12px}.mmt-n svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.mmt-g{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px}.mmt-g i{padding:4px 0 6px;text-align:center;font-size:.68rem;color:var(--tx3)}.mmt-g button{position:relative;height:44px;padding:0;border:0;background:none;color:var(--tx);font:inherit;font-size:.88rem;cursor:pointer}.mmt-g button b{position:relative;font-weight:500;font-variant-numeric:tabular-nums}.mmt-g button:disabled{color:var(--tx3);opacity:.5;cursor:default}.mmt-g .now b{color:var(--acc);font-weight:700}.mmt-g svg{position:absolute;left:50%;top:50%;width:42px;height:42px;transform:translate(-50%,-48%);fill:#eebccb}.mmt-g .has b{color:#7c2f4b;font-weight:600}body.theme-infernal .mmt-g svg{fill:#7d3e56}body.theme-infernal .mmt-g .has b{color:#ffdfe8}.mmt-g u{position:absolute;right:3px;top:3px;min-width:15px;padding:0 3px;border-radius:8px;background:#b0476c;color:#fff;font-size:.62rem;line-height:15px;text-align:center;text-decoration:none}'
-   +'#ca-uscroll .mmt-l{margin-top:12px;padding:2px 12px}.mmt-r{display:flex;gap:14px;align-items:flex-start;width:100%;padding:13px 2px;border:0;background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer}.mmt-r+.mmt-r{border-top:1px solid var(--line)}.mmt-r .d{flex:none;width:44px;text-align:center}.mmt-r .d b{display:block;font-size:1.05rem;font-weight:600}.mmt-r .d i{font-size:.68rem;color:var(--tx2)}.mmt-r .t{flex:1;min-width:0}.mmt-r .t b{font-size:.88rem;font-weight:500}.mmt-r .t i{display:block;margin-top:4px;font-size:.8rem;line-height:1.6;color:var(--tx2);overflow-wrap:anywhere;white-space:pre-wrap}.mmt-e{margin:26px 0;text-align:center;font-size:.84rem;color:var(--tx2)}.mmt-o{margin:18px 0 0}.mmt-w{padding:4px 14px}.mmt-w .tog-s{color:var(--tx2)}.mmt-o summary{padding:12px 8px;font-size:.84rem;color:var(--tx2);cursor:pointer}.mmt-a{display:block;margin:14px auto 0;padding:10px 14px;border:0;background:none;color:var(--acc);font:inherit;font-size:.84rem;cursor:pointer}'
+   +'#ca-uscroll .mmt-l{margin-top:12px;padding:2px 12px}.mmt-r{display:flex;gap:14px;align-items:flex-start;width:100%;padding:13px 2px;border:0;background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer}.mmt-r+.mmt-r{border-top:1px solid var(--line)}.mmt-r .d{flex:none;width:44px;text-align:center}.mmt-r .d b{display:block;font-size:1.05rem;font-weight:600}.mmt-r .d i{font-size:.68rem;color:var(--tx2)}.mmt-r .t{flex:1;min-width:0}.mmt-r .t b{font-size:.88rem;font-weight:500}.mmt-r .t i{display:block;margin-top:4px;font-size:.8rem;line-height:1.6;color:var(--tx2);overflow-wrap:anywhere;white-space:pre-wrap}.mmt-e{margin:26px 0;text-align:center;font-size:.84rem;color:var(--tx2)}.mmt-o{margin:18px 0 0}.mmt-w{padding:4px 14px}.mmt-w .tog-s,.mmt-w p{color:var(--tx2)}.mmt-w p{margin:10px 0;font-size:.76rem;line-height:1.7}.mmt-lim{display:block;margin:12px 0;font-size:.9rem;color:var(--tx)}.mmt-lim input{width:64px;margin:0 6px;padding:8px 4px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--tx);font:inherit;font-size:16px;text-align:center}.mmt-o summary{padding:12px 8px;font-size:.84rem;color:var(--tx2);cursor:pointer}.mmt-a{display:block;margin:14px auto 0;padding:10px 14px;border:0;background:none;color:var(--acc);font:inherit;font-size:.84rem;cursor:pointer}'
    +'.mmt-f{display:flex;flex-wrap:wrap;gap:8px}.mmt-f button{padding:8px 15px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--tx2);font:inherit;font-size:.84rem;cursor:pointer}.mmt-f .on{border-color:var(--acc);color:var(--acc);font-weight:600}#sheet-mmt textarea{line-height:1.6}#sheet-mmt .btn.danger{flex:none}.cal-cell .mmt-dt{background:#c25b82}';
   document.head.appendChild(st);
   var app=el('cal-app');if(app&&!el('ca-uscroll')){var p=document.createElement('div');p.className='ca-scroll';p.id='ca-uscroll';app.appendChild(p)}
