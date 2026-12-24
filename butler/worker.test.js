@@ -313,7 +313,8 @@ test('音乐中转：要钥匙、只去名单里的地方、跳转也查、换�
   const go = (u, o = {}, k = key) => worker.fetch(new Request('https://b.example/relay?k=' + encodeURIComponent(k) + '&u=' + encodeURIComponent(u), o), env);
   assert.equal((await go('https://music.163.com/api/x', {}, 'bad')).status, 403); assert.equal((await go('https://evil.example/')).status, 403); assert.equal((await go('http://music.163.com/')).status, 403); assert.equal(seen.length, 0);
   assert.notEqual(key, (await call(env, '/health')).key);
-  const r = await go('https://music.163.com/api/x', { method: 'POST', body: 'a=1', headers: { 'X-IB-Cookie': 'os=pc', 'X-IB-Referer': 'https://music.163.com/', 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'secret' } });
+  const r = await go('https://music.163.com/api/x', { method: 'POST', body: 'a=1', headers: { 'X-IB-Cookie': 'os=pc', 'X-IB-Referer': 'https://music.163.com/', 'Content-Type': 'application/x-www-form-urlencoded', 'Accept-Language': 'zh-CN', Origin: 'https://a.example', Authorization: 'secret' } });
+  assert.equal(seen[0][1].headers.get('accept-language'), 'zh-CN'); assert.equal(seen[0][1].headers.get('origin'), null); assert.equal(seen[0][1].headers.get('x-ib-cookie'), null); assert.equal(seen[0][1].headers.get('referer'), 'https://music.163.com/');
   assert.equal(r.status, 200); assert.equal(r.headers.get('x-ib-set-cookie'), 'MUSIC_U=abc; Path=/'); assert.equal(r.headers.get('access-control-allow-origin'), '*');
   assert.equal(seen[0][1].headers.get('cookie'), 'os=pc'); assert.equal(seen[0][1].headers.get('authorization'), null);
   loc = 'https://evil.example/x'; assert.equal((await go('https://graph.qq.com/a')).status, 502); assert.equal(seen.length, 2);

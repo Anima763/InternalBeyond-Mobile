@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 17;
+const VERSION = 18;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -393,7 +393,8 @@ async function relay(req, env) {
   if (!env.BUTLER_TOKEN || !await same(q.get('k') || '', await relayKey(env))) return no('forbidden', 403);
   let t = to(q.get('u')); if (!t) return no('host not allowed', 403);
   const h = new Headers(), g = k => req.headers.get(k), ip = g('cf-connecting-ip');
-  for (const [a, b] of [['accept', 'accept'], ['content-type', 'content-type'], ['x-ib-cookie', 'cookie'], ['x-ib-referer', 'referer'], ['x-ib-ua', 'user-agent']]) if (g(a)) h.set(b, g(a));
+  req.headers.forEach((v, k) => { if (!/^(cf-|x-ib-|x-forwarded-|x-real-ip$|cdn-loop$|origin$|referer$|host$|cookie$|authorization$|content-length$|connection$)/.test(k)) h.set(k, v); });   // 其余照原版中转原样带过去
+  for (const [a, b] of [['x-ib-cookie', 'cookie'], ['x-ib-referer', 'referer'], ['x-ib-ua', 'user-agent']]) if (g(a)) h.set(b, g(a));
   if (ip) { h.set('X-Real-IP', ip); h.set('X-Forwarded-For', ip); }
   const manual = g('x-ib-redirect') === 'manual', body = req.method === 'POST' ? await req.arrayBuffer() : undefined;
   let r, method = req.method;
