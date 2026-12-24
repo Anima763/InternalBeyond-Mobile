@@ -1043,6 +1043,7 @@ body.theme-infernal .author-welcome-md{border-left-color:rgba(164,178,216,.34);b
 #sheet-scrim.show{opacity:1;pointer-events:auto}
 html body #sheet-msginfo .mi-btn,html body #sheet-msginfo .btn{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 body.sheet-on #conv *,body.sheet-on #conv *::before,body.sheet-on #conv *::after{animation-play-state:paused!important}
+body:has(.ibap-ov) #sheet-scrim.show{z-index:4650}body:has(.ibap-ov) .sheet.open{z-index:4651}body:has(.ibap-ov) #memd-src{display:none!important}/* 观影室这类整页盖着时，点开的记忆 / 档案卡要在它上面；「出处」会跳到底下的聊天，这里先收起 */
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--sheet);
   border-top:1px solid var(--glass-line);border-radius:24px 24px 0 0;
   backdrop-filter:blur(24px) saturate(1.3);-webkit-backdrop-filter:blur(24px) saturate(1.3);
