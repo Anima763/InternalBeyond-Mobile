@@ -77,15 +77,15 @@ function inDay(iso){var b=el('day-body');if(!b||iso>ymd(new Date()))return;var L
 function due(L,today,max,gp,told,m){
   var s=stats(L,today),out=[],nt=Object.assign({},told);
   function once(k,key){var t=told[k];if(!t||t.k!==key){nt[k]={k:key,m:m,d:today,n:1};return true}if(t.m===m)return true;if(t.d===today||(t.n||1)>=2)return false;nt[k]={k:key,m:m,d:today,n:(t.n||1)+1};return true}
-  if(max&&s.month>max&&once('max',today.slice(0,7)))out.push('本月 '+s.month+' 次，超过设定的 '+max+' 次。可以关心对方累不累、要不要歇歇；别说教，也别让对方觉得被嫌弃');
-  if(gp&&s.ago>gp&&once('gap',s.last))out.push('距上次 '+s.ago+' 天，超过设定的 '+gp+' 天。可以关心最近的状态，说说想念；别催，别报天数，也别让对方觉得亏欠');
+  if(max&&s.month>max&&once('max',today.slice(0,7)))out.push('这个月你们亲密了 '+s.month+' 次，超过对方设定的 '+max+' 次。可以关心对方累不累、要不要歇歇；别说教，也别让对方觉得被嫌弃');
+  if(gp&&s.ago>gp&&once('gap',s.last))out.push('距离你们上次亲密已经 '+s.ago+' 天，超过对方设定的 '+gp+' 天。可以关心最近的状态，说说想念；别催，别报天数，也别让对方觉得亏欠');
   return {out:out,told:nt}}
 window._ibMmtT.due=due;
 window._ibMmtTail=async function(cfg,msgs){await get();if(!(D.max||D.gap)||!cfg||cfg._group)return '';
   var u=(msgs||[]).filter(function(m){return m.role==='user'}).pop();if(!u||!u.id)return '';
   var r=due(D.list.filter(function(x){return x.who===cfg.id}),ymd(new Date()),D.max,D.gap,D.told[cfg.id]||{},u.id);if(!r.out.length)return '';
   D.told[cfg.id]=r.told;await put();var n=_amUserName();
-  return '【亲密记录】'+n+'和你：'+r.out.join('。')+'。闹矛盾或对方难受时先别提。聊到了，就在那条回复末尾加 <us_ok/>（对方看不到），之后不再提醒。'};
+  return '【亲密记录】'+n+'在日历里记着你们的亲密时刻（性生活）。'+r.out.join('。')+'。闹矛盾或对方难受时先别提。聊到了，就在那条回复末尾加 <us_ok/>（对方看不到），之后不再提醒。'};
 
 /* TA 说聊过了：去掉记号，这一轮不再附带 */
 var OK=/\s*<us_ok\b[^>]*>(\s*<\/us_ok\s*>)?/gi;
