@@ -302,7 +302,7 @@ test('和朋友聊：来回有上限、朋友看不到私事、记录加密、�
   assert.ok(!JSON.stringify(pal).includes('秘密人设') && !JSON.stringify(pal).includes('晚安')); assert.deepEqual(pal[0].output_config, { effort: 'low' }); assert.equal(pal[0].max_tokens, 2000);
   const got = await call(env, '/pages?fid=f1'); assert.deepEqual(got.chats[0].turns.map(t => t.p), [0, 1, 0, 1, 0, 1]); assert.equal(got.list[0].title, '聊天'); assert.ok(!env.m.get('chats:f1').includes('你好'));
   assert.ok((await call(env, '/log')).usage.cost >= 3 * (1000 * 4 + 100 * 20) / 1e6);
-  mode = 'stop'; assert.equal((await call(env, '/wake', {})).chat, 2); assert.match(pal[3].messages[0].content, /你们上次聊的/); assert.match(vec[4], /上次（/);
+  mode = 'stop'; assert.equal((await call(env, '/wake', {})).chat, 2); assert.match(pal[3].messages[0].content, /你们上次聊的/); assert.match(pal[3].messages[0].content, /现在是 \d{4}年.*当地时间.*上次聊天是/); assert.match(vec[1], /现在是 \d{4}年.*U的当地时间/); assert.match(vec[4], /上次（/);
   fail = true; const bad = await call(env, '/wake', {}); assert.equal(bad.result, 'pass'); assert.equal(bad.chat, undefined); assert.match(bad.detail, /401/); assert.ok(env.m.has('palhold')); assert.equal((await call(env, '/pages?fid=f1')).chats.length, 2);
   fail = false; await call(env, '/wake', {}); vec.length = 0; await call(env, '/wake', {}); assert.ok(!vec[0].includes('<friend>'));   // 一周三次用完，不再提
   await call(env, '/erase', {}); assert.deepEqual([...env.m.keys()].filter(k => k !== 'usage' && k !== 'vapid'), []);
