@@ -11,8 +11,9 @@ self.addEventListener('fetch',function(e){
   if(e.request.method!=='GET')return;
   var u=new URL(e.request.url);
   if(u.origin!==self.location.origin)return;
+  /* no-cache＝每次先问服务器有没有新版，没变就用本机的；不然更新后十分钟内打开还是旧文件 */
   var isNav=e.request.mode==='navigate'||e.request.destination==='document';
-  var net=fetch(e.request).then(function(r){if(r&&r.ok){var cp=r.clone();caches.open(IB_CACHE).then(function(c){c.put(e.request,cp)}).catch(function(){})}return r});
+  var net=fetch(e.request,{cache:'no-cache'}).then(function(r){if(r&&r.ok){var cp=r.clone();caches.open(IB_CACHE).then(function(c){c.put(e.request,cp)}).catch(function(){})}return r});
   if(isNav){
     e.waitUntil(net.then(function(){},function(){}));/* 快速回退后让网络请求继续跑完、补写缓存 */
     e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(function(cached){
