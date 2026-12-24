@@ -1,5 +1,5 @@
 /* IB 桌面 APP · 观影室 v1.15.0 —— 选一段手机里的视频、配一份字幕，和 TA 一起看；或者片子在电脑上放，手机只计时。
-   v1.15.0（本仓库改）：开场时把主窗口最近的聊天带进来（ctx.chat.main，只读，一场里不变）；给 TA 的说明改短，只留事实和不编不剧透；看完以后聊的也进观影记录，记录写明哪天看的。
+   v1.15.0（本仓库改）：开场时把主窗口最近的聊天带进来（ctx.chat.main，只读，一场里不变）；给 TA 的说明改短，只留事实和不编不剧透；看完以后聊的也进观影记录，记录写明哪天看的；放映页的聊天最新的在最上面。
    v1.14.0（本仓库改）：①「电脑上放」：没有视频，用一个时钟（mkClock，接口照 <video> 的样子）顶替播放器，跟着字幕走；对时间＝点听到的那句，或填播放器上的时间；字幕与进度存在 sub_<key> / film_<key>，关掉能接着看；相机键改成拍照。②字幕多认 .ass / .ssa 与 UTF-16。③说明改口：就聊看到的，不用猜剧情；可以改主意、可以安静；主动开口时允许回「（安静看着）」。④每句话记下片子的时间点（notes_<key>）。⑤「看完了」：各写各的观后感，都写完才揭晓（rev_<key>）。⑥观影记录页：按片子时间排的两个人的话、观后感、后来想的；旧的不改，只往后加。
    v1.13.0：放映页界面——①所有按钮去掉圆角胶囊外框，只留图标与字（图标 15→20px，«10 10» 字号 0.72→0.78rem，⋯ 放大）；②倍速、弹幕两颗换成图标：倍速＝两个描边三角，换档时轻提示当前档位；弹幕＝方框里一个「弹」，右下角小圆开着实心、关着带斜杠；③底栏进度条与按钮行的间距 6→0，进度条往下靠；④顶栏「整片聊聊」键撤掉（wrapUp 代码留着，暂时没有入口；播完不再提示去按它）；⑤设置层标题「观影室设置」下补英文小字 Cinema Settings（照片库页 .ci-tt small 的写法）。
    v1.12.0：「选一部片」一律新开一条记录与频道（key＝hash(文件名)_大小_时间），只有从观影历史点记录再看才接着原频道与聊天；旧记录（无时间后缀）照样能接。
@@ -243,7 +243,7 @@
   /* ── 聊天区：Chat 同一套消息行（底座 msgEl），id 序列变了才重画；TA 回话时 Chat 同款打字行＋流式 ── */
   function stripAi(t){return String(t||'').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi,' ').replace(/<(ws|mem|cal|ib|bt|am)_[a-z0-9_]*\b[^>]*>[\s\S]*?<\/(?:ws|mem|cal|ib|bt|am)_[a-z0-9_]*\s*>/gi,' ').replace(/<(ws|mem|cal|ib|bt|am)_[a-z0-9_]*\b[^>]*\/?>/gi,' ').replace(/\s+\n/g,'\n').trim()}
   function chatBox(){return q('.ci-chat')}
-  function scrollBottom(){var c=chatBox();if(c)c.scrollTop=c.scrollHeight}
+  function toNew(){var c=chatBox();if(c)c.scrollTop=0}/* 最新的在最上面 */
   function paintChat(force){
     var box=chatBox();if(!box||!sess)return;var cur=ctx.chat.current();if(!cur||cur.id!==sess.cfgId||cur.threadId!==sess.threadId)return;
     var rs=[];try{rs=ctx.chat.recent(50)||[]}catch(e){}
@@ -251,14 +251,14 @@
     var keepTyp=typ&&typ.row&&typ.row.parentNode===box;if(keepTyp)box.removeChild(typ.row);
     box.innerHTML='';
     if(!rs.length){var h=document.createElement('div');h.className='ci-hello';h.textContent=(F.file?'播到想说的地方，在下面写给 TA；按相机键夹一帧画面一起发。':'电脑上开始放时，按一下上面的播放。听到台词后点「对时间」，点听到的那句就对上了。想让 TA 看画面，按相机键拍一张屏幕。')+(canSee()?'':' 这位 TA 的 API 不识图，只按字幕和进度陪看。');box.appendChild(h)}
-    var prev='';rs.forEach(function(m){var nl=function(t,c){var d=document.createElement('div');d.className='ci-nt '+(c||'');d.textContent=t;box.appendChild(d)};if(m.role==='assistant'&&QUIET.test(stripAi(m.content))){nl('TA 安静地看着','c');prev=m.id;return}if(rev&&!rev.open&&((rev.taId&&m.id===rev.taId))){nl('TA 的观后感写好了，等你写完一起看','c');prev=m.id;return}var el=null;try{el=ctx.ui.msgEl(m.id,prev)}catch(e){el=null}if(el)box.appendChild(el);prev=m.id;var x=notes.filter(function(n){return n.id===m.id})[0];if(x&&el&&!x.after)nl('片子 '+fmt(x.sec),x.ta?'':'me')});
-    if(keepTyp)box.appendChild(typ.row);
-    scrollBottom();
+    var prev='';rs.slice().reverse().forEach(function(m){var nl=function(t,c){var d=document.createElement('div');d.className='ci-nt '+(c||'');d.textContent=t;box.appendChild(d)};if(m.role==='assistant'&&QUIET.test(stripAi(m.content))){nl('TA 安静地看着','c');prev=m.id;return}if(rev&&!rev.open&&((rev.taId&&m.id===rev.taId))){nl('TA 的观后感写好了，等你写完一起看','c');prev=m.id;return}var el=null;try{el=ctx.ui.msgEl(m.id,prev)}catch(e){el=null}if(el)box.appendChild(el);prev=m.id;var x=notes.filter(function(n){return n.id===m.id})[0];if(x&&el&&!x.after)nl('片子 '+fmt(x.sec),x.ta?'':'me')});
+    if(keepTyp)box.insertBefore(typ.row,box.firstChild);
+    toNew();
   }
   function pendOn(){
     if(pending)return;pending=true;pendAt=Date.now();var box=chatBox();if(!box)return;
     try{typ=ctx.ui.typingEl(sess?sess.cfgId:'')}catch(e){typ=null}
-    if(typ&&typ.row){var sc=document.createElement('div');sc.className='ci-secs';sc.textContent='正在想…';typ.row.appendChild(sc);typ.secs=sc;box.appendChild(typ.row);scrollBottom()}
+    if(typ&&typ.row){var sc=document.createElement('div');sc.className='ci-secs';sc.textContent='正在想…';typ.row.appendChild(sc);typ.secs=sc;box.insertBefore(typ.row,box.firstChild);toNew()}
     clearInterval(pendT);pendT=setInterval(function(){if(typ&&typ.secs)typ.secs.textContent=(typ.got?'正在写…':'正在想…')},1000);
   }
   function pendOff(){clearInterval(pendT);pendT=null;pending=false;pendAt=0;if(typ&&typ.row){try{typ.row.remove()}catch(e){}}typ=null;paintChat(true)}
@@ -266,7 +266,7 @@
     if(!mine(ev)||!typ)return;if(rvWait){typ.got=true;return}var t=String(ev.text||''),k=String(ev.think||'');
     if(k&&typ.thWrap){typ.thWrap.style.display='';if(typ.thEl)typ.thEl.textContent=k}
     if(t&&typ.txtEl){typ.got=true;try{typ.bubble.classList.remove('typing')}catch(e){}typ.txtEl.textContent=t}
-    var box=chatBox();if(box&&box.scrollHeight-box.scrollTop-box.clientHeight<160)scrollBottom();
+    var box=chatBox();if(box&&box.scrollTop<160)toNew();
   }
   function danmaku(text,isMine){
     var dm=q('.ci-dm');if(!dm||!S.dm||(F&&!F.file))return;/* 1.10.0：普通舞台上也飞（此前 fs 恒为 false，弹幕键是死的） */var el=document.createElement('div');el.className='ci-dmi'+(isMine?' u':'');
