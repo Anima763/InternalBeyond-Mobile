@@ -210,6 +210,7 @@ function card(){
    +fold('pal','TA 的朋友','<p class="hint">安排一位别家的 AI。TA 醒来时知道朋友在，想聊才聊：一次最多来回 3 次，一周最多 3 次。朋友只看得到 TA 说的话，看不到你们的聊天和记忆。TA 知道聊天记录你能看。</p>'+fg('朋友是谁','先在 IB 里加成好友、填好钥匙','<div class="sel"><select id="bkr-pal"></select></div>')+fg('朋友的单价','美元，每 100 万 token：输入 输出；一起算进每月上限','<input type="text" id="bkr-pprice" placeholder="4 20">'))
    +fold('cost','额度',fg('每月最多花多少','美元；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','美元，每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
    +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。只支持 OpenAI 官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
+   +fold('music','音乐','<p class="hint">网易云和 QQ 音乐扫码登录要经过一个中转，管家可以代劳。登录信息会从你自己的 Cloudflare 经过，不会存在那里。接上后去 MUSIC 右上角「＋」登录。</p><div class="bks-r">'+btn('bkr-mon','接上')+btn('bkr-moff','断开')+'</div>')
    +fold('health','健康小结','<p class="hint">由 iPhone 的快捷指令送来，只留最近一次，TA 醒来时能看到。</p><div class="bks-r">'+btn('bkr-hcopy','复制地址')+btn('bkr-hclear','删除')+'</div>')
    +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔名字和时间。快捷指令加了截屏的话，每天最多随机截两张，在手机上转成文字再送来，图片不上传。TA 知道有这份记录，想看才会看到，每天最多翻一次；截到的字看过就删，其余三天后消失。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-snext','试截一张')+btn('bkr-sclear','清空')+'</div>')
    +fold('link','连接与通知',fg('管家地址','','<input type="text" id="bkr-url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://ib-butler.xxx.workers.dev">')+fg('管家密码','和 Cloudflare 里的 BUTLER_TOKEN 一样','<input type="password" id="bkr-token" autocapitalize="off" autocomplete="off" spellcheck="false">')+'<div class="bks-r">'+btn('bkr-show','显示密码')+btn('bkr-gen','生成并复制')+btn('bkr-push','开启手机通知')+'</div>')
@@ -267,6 +268,12 @@ function card(){
     return await showPh()}).call(el('bkr-padd'))});
   el('bkr-pclear').addEventListener('click',run(async function(){need();if(!shown.length)await getPh();var had=shown.concat(fresh.map(function(x){return x.k}));await api('/photos-clear',{ids:had});gone=gone.concat(had);fresh=[];await showPh();return had.length?'照片已收回，云端没有了。':'本来就没有照片，不用收回。'}));
   onOpen('health',async function(){var h=await api('/health');key=h.key;el('bkv-health').textContent=h.last?when(h.last.at):'';return h.last?'最近一次：'+when(h.last.at)+'\n'+h.last.lines.join('\n'):'还没有收到过。'});
+  function mus(){var N=window._ncm||{},mine=String(N.proxy||'').indexOf(S.url+'/relay?')===0;el('bkv-music').textContent=S.on&&mine?'已接上':'';el('bkr-moff').style.display=S.on&&mine?'inline-block':'none';return mine}
+  function setMus(v){if(!window._ncm)throw new Error('音乐还没加载好，稍等再点');_ncm.proxy=v;var j={};try{j=JSON.parse(localStorage.getItem('ib_ncm')||'{}')||{}}catch(e){}j.proxy=v;localStorage.setItem('ib_ncm',JSON.stringify(j));mus()}
+  onOpen('music',async function(){mus();return ''});
+  el('bkr-mon').addEventListener('click',run(async function(){need();var had=String((window._ncm||{}).proxy||'');if(had&&!mus()&&!await confirmDlg('音乐那边已经填了别的中转，换成管家的吗？','换'))return '没有改动。';var g;try{g=await api('/relay-key')}catch(e){throw new Error(/404|没有这个/.test(e.message)?'管家还是旧版，等云端更新完再点':e.message)}setMus(S.url+'/relay?k='+encodeURIComponent(g.key)+'&u=');return '接上了。去 MUSIC 右上角「＋」登录。'}));
+  el('bkr-moff').addEventListener('click',run(async function(){if(mus())setMus('');return '已断开。登录过的账号还在，要退出请去 MUSIC 里退。'}));
+  setTimeout(mus,1500);
   onOpen('seen',async function(){key=(await api('/seen')).key;return ''});
   el('bkr-hcopy').addEventListener('click',run(function(){need();return copy('/health?k='+key,'地址已复制，粘贴到快捷指令里。')}));
   el('bkr-hclear').addEventListener('click',run(async function(){need();await api('/health-clear',{});return '云端的健康小结已删除。要彻底停掉，把手机里的自动化也关掉。'}));

@@ -307,6 +307,19 @@ test('和朋友聊：来回有上限、朋友看不到私事、记录加密、�
   fail = false; await call(env, '/wake', {}); vec.length = 0; await call(env, '/wake', {}); assert.ok(!vec[0].includes('<friend>'));   // 一周三次用完，不再提
   await call(env, '/erase', {}); assert.deepEqual([...env.m.keys()].filter(k => k !== 'usage' && k !== 'vapid'), []);
 });
+test('音乐中转：要钥匙、只去名单里的地方、跳转也查、换请求头', async () => {
+  const env = mkEnv(), key = (await call(env, '/relay-key')).key, seen = []; let loc = '';
+  mockApi((u, o) => { seen.push([u, o]); return loc ? new Response('', { status: 302, headers: { location: loc } }) : new Response('{"code":200}', { headers: { 'content-type': 'application/json', 'set-cookie': 'MUSIC_U=abc; Path=/' } }); });
+  const go = (u, o = {}, k = key) => worker.fetch(new Request('https://b.example/relay?k=' + encodeURIComponent(k) + '&u=' + encodeURIComponent(u), o), env);
+  assert.equal((await go('https://music.163.com/api/x', {}, 'bad')).status, 403); assert.equal((await go('https://evil.example/')).status, 403); assert.equal((await go('http://music.163.com/')).status, 403); assert.equal(seen.length, 0);
+  assert.notEqual(key, (await call(env, '/health')).key);
+  const r = await go('https://music.163.com/api/x', { method: 'POST', body: 'a=1', headers: { 'X-IB-Cookie': 'os=pc', 'X-IB-Referer': 'https://music.163.com/', 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'secret' } });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('x-ib-set-cookie'), 'MUSIC_U=abc; Path=/'); assert.equal(r.headers.get('access-control-allow-origin'), '*');
+  assert.equal(seen[0][1].headers.get('cookie'), 'os=pc'); assert.equal(seen[0][1].headers.get('authorization'), null);
+  loc = 'https://evil.example/x'; assert.equal((await go('https://graph.qq.com/a')).status, 502); assert.equal(seen.length, 2);
+  const m = await go('https://graph.qq.com/a', { headers: { 'X-IB-Redirect': 'manual' } }); assert.equal(m.headers.get('x-ib-status'), '302'); assert.equal(m.headers.get('x-ib-location'), loc);
+  const pre = await worker.fetch(new Request('https://b.example/relay', { method: 'OPTIONS', headers: { 'Access-Control-Request-Headers': 'x-ib-cookie' } }), env); assert.equal(pre.status, 204); assert.equal(pre.headers.get('access-control-allow-headers'), 'x-ib-cookie');
+});
 test('推送：内容可解、VAPID 签名有效、失效订阅会移除', async () => {
   const env = mkEnv(), ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys(); const auth = crypto.randomBytes(16);
   const sub = { endpoint: 'https://push.example/abc', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: auth.toString('base64url') } };

@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 16;
+const VERSION = 17;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -26,10 +26,12 @@ const PAL_ROUNDS = 3;        // 和朋友聊一次，朋友最多回几句
 const PAL_WEEK = 3;          // 七天里最多聊几次；定时醒来一天最多一次
 const PAL_OUT = 2000;        // 聊天时每一句最多输出（含思考）
 const PAL_KEEP = 20;         // 云端留最近几次聊天，更早的在 IB 本机
+const RELAY = ['music.163.com', 'open.weixin.qq.com', 'lp.open.weixin.qq.com', 'ssl.ptlogin2.qq.com', 'ssl.ptlogin2.graph.qq.com', 'graph.qq.com'];   // 音乐中转只去这几处
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 export default {
   async fetch(req, env, ctx) {
+    if (new URL(req.url).pathname === '/relay') return relay(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     try { return await route(req, env, ctx); }
     catch (e) { return json({ error: errText(e) }, 500); }
@@ -100,6 +102,7 @@ async function route(req, env, ctx) {
     const use = await usageNow(env, plan), est = estimate(b.snapshot, buildPrompt(b.snapshot, [], 'cron', Date.now(), [], pages));
     return json({ ok: true, at: Date.now(), est, outMax: OUT_MAX, maxCost: cost(use, est, OUT_MAX), web: !!plan.web && canWeb(b.snapshot), webCost: webMax(use, est), usage: use, pages: pages.list.length, views: nv, chats: nc });
   }
+  if (m === 'GET /relay-key') return json({ key: await relayKey(env) });
   if (m === 'GET /health') return json({ key: await healthKey(env), last: await lastHealth(env) });
   if (m === 'GET /seen') return json({ key: await healthKey(env), lines: await phoneLines(env, ((await env.KV.get('plan', 'json')) || {}).tz || 'UTC', Date.now()) });
   if (m === 'POST /shot-next') { await env.KV.put('shotnow', '1', { expirationTtl: 900 }); return json({ ok: true }); }   // 试快捷指令用：下一次打开就截，不占当天那一张
@@ -379,6 +382,31 @@ async function chatPal(env, s, chats, first, charge, until) {
   async function saveChat() { await env.KV.put('chats:' + s.fid, await seal(env, [...chats, { at: at0, pal: f.name, model: f.api.model, turns }].slice(-PAL_KEEP))); }
 }
 /* ── 健康小结：快捷指令把「查找健康样本」的结果原样送来（一行一条），在这里算成几句话，原始数据不留 ── */
+/* 音乐中转：浏览器不能直接访问网易云和 QQ 音乐的登录接口，由这里转一道。什么都不存；请求头的写法照 IB 说明书里的中转代码 */
+async function relayKey(env) { return b64((await sha('ib-butler-relay:' + env.BUTLER_TOKEN)).slice(0, 24)); }
+async function relay(req, env) {
+  const C = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') || '*', 'Access-Control-Expose-Headers': '*', 'Cache-Control': 'no-store' };
+  const no = (t, st) => new Response(t, { status: st, headers: C });
+  if (req.method === 'OPTIONS') return no(null, 204);
+  if (req.method !== 'GET' && req.method !== 'POST') return no('method not allowed', 405);
+  const q = new URL(req.url).searchParams, to = x => { try { const t = new URL(x); return t.protocol === 'https:' && !t.port && RELAY.includes(t.hostname) ? t : null; } catch (e) { return null; } };
+  if (!env.BUTLER_TOKEN || !await same(q.get('k') || '', await relayKey(env))) return no('forbidden', 403);
+  let t = to(q.get('u')); if (!t) return no('host not allowed', 403);
+  const h = new Headers(), g = k => req.headers.get(k), ip = g('cf-connecting-ip');
+  for (const [a, b] of [['accept', 'accept'], ['content-type', 'content-type'], ['x-ib-cookie', 'cookie'], ['x-ib-referer', 'referer'], ['x-ib-ua', 'user-agent']]) if (g(a)) h.set(b, g(a));
+  if (ip) { h.set('X-Real-IP', ip); h.set('X-Forwarded-For', ip); }
+  const manual = g('x-ib-redirect') === 'manual', body = req.method === 'POST' ? await req.arrayBuffer() : undefined;
+  let r, method = req.method;
+  for (let i = 0; ; i++) {      // 跳转自己跟，每一步都要在名单里，免得登录信息被带去别处
+    try { r = await fetch(t.href, { method, headers: h, body: method === 'POST' ? body : undefined, redirect: 'manual', signal: AbortSignal.timeout(50000) }); } catch (e) { return no('upstream unreachable', 502); }
+    if (manual || r.status < 300 || r.status > 399 || !r.headers.get('location')) break;
+    const n = to(new URL(r.headers.get('location'), t).href); if (!n || i > 3) return no('redirect not allowed', 502);
+    t = n; if (r.status !== 307 && r.status !== 308) { method = 'GET'; h.delete('content-type'); }
+  }
+  const o = new Headers(C), sc = r.headers.getSetCookie ? r.headers.getSetCookie() : []; if (r.headers.get('content-type')) o.set('Content-Type', r.headers.get('content-type'));
+  if (sc.length) o.set('X-IB-Set-Cookie', sc.join(', ')); o.set('X-IB-Status', String(r.status)); if (r.headers.get('location')) o.set('X-IB-Location', r.headers.get('location'));
+  return new Response(r.body, { status: r.status >= 300 && r.status < 400 ? 200 : r.status, headers: o });
+}
 async function healthKey(env) { return b64((await sha('ib-butler-health:' + env.BUTLER_TOKEN)).slice(0, 24)); }
 async function lastHealth(env) { const v = await env.KV.get('health'); return v ? await unseal(env, v) : null; }
 /* ── 手机记录：几个 App 什么时候被打开过。每次一条，加密放在 metadata 里，三天自动消失 ── */
