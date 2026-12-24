@@ -1,0 +1,91 @@
+/* IB 日历 · 我们
+   日历里的私密一页：点一下才记，记哪天、和谁、感觉、一句话。不自动判断，不评分，不提醒。
+   单独存在 apiSettings 的 usMoments（跟着 IB 的备份走），不进日程表，所以日程提醒、群聊、管家都读不到；
+   只有打开「让 TA 知道」后，和那一位一对一聊天时才附一小段。和 index.html 分开放，方便以后更新 IB 本体。 */
+(function(){'use strict';
+var D=null,Y=0,M=0,ED=null,FEEL=['温柔','热烈','安心','玩闹','想念','疲惫'];
+var HEART='<path d="M12 19.6C7.2 16.4 4.6 13.3 4.6 9.9a3.9 3.9 0 0 1 7.4-1.7 3.9 3.9 0 0 1 7.4 1.7c0 3.4-2.6 6.5-7.4 9.7z"/>';
+function el(i){return document.getElementById(i)}
+function E(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+async function get(){if(!D){var r=await dbGet('apiSettings','usMoments')||{};D={id:'usMoments',list:Array.isArray(r.list)?r.list:[],tell:r.tell===true,dot:r.dot!==false}}return D}
+async function put(){await dbPut('apiSettings',D)}
+function ais(){return _cfgs.filter(function(c){return !c._group})}
+function vec(){var f='';try{f=JSON.parse(localStorage.getItem('ib_butler')||'{}').fid||''}catch(e){}return ais().some(function(c){return c.id===f})?f:(ais()[0]||{}).id||''}
+function nameOf(id){var c=_cfgs.find(function(x){return x.id===id});return c?cfgName(c):''}
+function on(iso){return D?D.list.filter(function(r){return r.date===iso}).sort(function(a,b){return String(a.time||'').localeCompare(String(b.time||''))}):[]}
+function gap(a,b){return Math.round((Date.parse(b+'T12:00:00Z')-Date.parse(a+'T12:00:00Z'))/864e5)}
+function cn(iso){var p=iso.split('-');return (+p[1])+'月'+(+p[2])+'日'}
+/* 只说事实：这个月几次、上次隔了多久、近三个月大约隔几天。少于三次不算平均 */
+function stats(L,today){
+  var past=L.map(function(r){return r.date}).filter(function(d){return d<=today}).sort(),last=past[past.length-1]||'',days=past.filter(function(d,i){return i===0||d!==past[i-1]}).filter(function(d){return gap(d,today)<=90});
+  return {month:past.filter(function(d){return d.slice(0,7)===today.slice(0,7)}).length,last:last,ago:last?gap(last,today):-1,avg:days.length>=3?Math.round(gap(days[0],days[days.length-1])/(days.length-1)):0}}
+window._ibMmtT={stats:stats};
+function agoTx(n){return n<0?'还没有':n===0?'今天':n===1?'昨天':n+' 天前'}
+
+/* ── 「我们」这一页 ── */
+window._ibMmtTab={k:'us',t:'我们',p:HEART};
+window._ibMmtPaint=async function(){
+  await get();var b=el('ca-uscroll');if(!b)return;var now=new Date(),T=ymd(now);if(!Y){Y=now.getFullYear();M=now.getMonth()}
+  var s=stats(D.list,T),dow='日一二三四五六',h='<div class="mmt-s">'+[[s.month+' 次','这个月'],[agoTx(s.ago),'上一次'],[s.avg?'约 '+s.avg+' 天':'—','近三个月，平均隔']].map(function(x){return '<div><b>'+x[0]+'</b><i>'+x[1]+'</i></div>'}).join('')+'</div>';
+  h+='<div class="ca-grp mmt-c"><div class="mmt-n"><button type="button" data-m="-1" aria-label="上个月"><svg viewBox="0 0 24 24"><path d="M14.500 5.500L8 12l6.500 6.500"/></svg></button><b>'+Y+' 年 '+(M+1)+' 月</b><button type="button" data-m="1" aria-label="下个月"><svg viewBox="0 0 24 24"><path d="M9.500 5.500L16 12l-6.500 6.500"/></svg></button></div><div class="mmt-g">';
+  for(var i=0;i<7;i++)h+='<i>'+dow[(i+WEEKSTART)%7]+'</i>';
+  var lead=(new Date(Y,M,1).getDay()-WEEKSTART+7)%7,dim=new Date(Y,M+1,0).getDate();for(i=0;i<lead;i++)h+='<span></span>';
+  for(i=1;i<=dim;i++){var iso=ymd(new Date(Y,M,i)),n=on(iso).length;h+='<button type="button" data-d="'+iso+'" class="'+(iso===T?'now ':'')+(n?'has':'')+'"'+(iso>T?' disabled':'')+' aria-label="'+cn(iso)+(n?'，'+n+' 次':'')+'">'+(n?'<svg viewBox="0 0 24 24">'+HEART+'</svg>':'')+'<b>'+i+'</b>'+(n>1?'<u>'+n+'</u>':'')+'</button>'}
+  h+='</div></div>';
+  var L=D.list.filter(function(r){return r.date.slice(0,7)===ymd(new Date(Y,M,1)).slice(0,7)}).sort(function(x,y){return (y.date+(y.time||'')).localeCompare(x.date+(x.time||''))});
+  h+=L.length?'<div class="ca-grp mmt-l">'+L.map(row).join('')+'</div>':'<p class="mmt-e">'+(D.list.length?'这个月还没有记录。':'点日历上的一天，记下你们的时刻。')+'</p>';
+  h+='<details class="mmt-o"><summary>谁能看到</summary>'
+    +'<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 知道</div><div class="tog-s">打开后，和 TA 一对一聊天时，会带上最近的日期、次数和你写的话。只给那一位，群聊、管家和通知不会附带。关掉后不再附带，但已经聊过的那几条里还留着。</div></div><div class="sw2'+(D.tell?' on':'')+'" id="mmt-tell"></div></div>'
+    +'<div class="tog"><div class="tog-m"><div class="tog-t">桌面月历显示小点</div><div class="tog-s">只是一个小点，不写是什么。</div></div><div class="sw2'+(D.dot?' on':'')+'" id="mmt-dot"></div></div></details>';
+  var open=b.querySelector('.mmt-o[open]');b.innerHTML=h;if(open)b.querySelector('.mmt-o').open=true;
+  b.querySelectorAll('[data-m]').forEach(function(x){x.addEventListener('click',function(){M+=+x.dataset.m;if(M<0){M=11;Y--}if(M>11){M=0;Y++}_ibMmtPaint()})});
+  b.querySelectorAll('[data-d]').forEach(function(x){x.addEventListener('click',function(){pickDay(x.dataset.d)})});
+  b.querySelectorAll('[data-r]').forEach(function(x){x.addEventListener('click',function(){edit(D.list.find(function(r){return r.id===x.dataset.r}))})});
+  el('mmt-tell').addEventListener('click',async function(){D.tell=this.classList.toggle('on');await put()});
+  el('mmt-dot').addEventListener('click',async function(){D.dot=this.classList.toggle('on');await put();dots()})};
+function row(r){return '<button type="button" class="mmt-r" data-r="'+E(r.id)+'"><span class="d"><b>'+(+r.date.slice(8))+'</b>'+(r.time?'<i>'+E(r.time)+'</i>':'')+'</span><span class="t"><b>'+E([r.feel,ais().length>1?nameOf(r.who):''].filter(Boolean).join(' · ')||'记了一次')+'</b>'+(r.note?'<i>'+E(r.note)+'</i>':'')+'</span></button>'}
+function pickDay(iso){var L=on(iso);if(!L.length){edit(null,iso);return}
+  actionSheet(L.map(function(r,i){return {label:'看这一条'+(L.length>1?' '+(i+1):'')+(r.feel?'（'+r.feel+'）':''),fn:function(){edit(r)}}}).concat([{label:'这天再记一次',fn:function(){edit(null,iso)}}]))}
+
+/* ── 记一次 ── */
+function sheet(){if(el('sheet-mmt'))return;var s=document.createElement('div');s.className='sheet';s.id='sheet-mmt';
+  s.innerHTML='<h3 id="mmt-h"></h3><div class="f-row"><div class="f-group"><label>日期</label><input type="date" id="mmt-d"></div><div class="f-group"><label>时间 <span class="lb-note">（可以不填）</span></label><input type="time" id="mmt-t"></div></div>'
+   +'<div class="f-group" id="mmt-wg"><label>和谁</label><div class="sel"><select id="mmt-w"></select></div></div><div class="f-group"><label>感觉 <span class="lb-note">（可以不选）</span></label><div class="mmt-f" id="mmt-f"></div></div>'
+   +'<div class="f-group"><label>想记的话 <span class="lb-note">（可以不写）</span></label><textarea id="mmt-x" rows="3" maxlength="500"></textarea></div><div class="sheet-btns"><button class="btn danger" id="mmt-del">删除</button><button class="btn" id="mmt-no">取消</button><button class="btn primary" id="mmt-ok">保存</button></div>';
+  document.body.appendChild(s);el('mmt-no').addEventListener('click',closeSheets);
+  el('mmt-f').innerHTML=FEEL.map(function(f){return '<button type="button">'+f+'</button>'}).join('');
+  el('mmt-f').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;var was=b.classList.contains('on');this.querySelectorAll('button').forEach(function(x){x.classList.remove('on')});if(!was)b.classList.add('on')});
+  el('mmt-ok').addEventListener('click',async function(){var d=el('mmt-d').value;if(!d){toast('选一下日期');return}if(d>ymd(new Date())){toast('还没到那一天');return}
+    var f=el('mmt-f').querySelector('.on'),r=ED||{id:'us'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)};Object.assign(r,{date:d,time:el('mmt-t').value,who:el('mmt-w').value,feel:f?f.textContent:'',note:el('mmt-x').value.trim()});if(!ED)D.list.push(r);
+    try{await put()}catch(e){toast('没存上：'+e.message);return}Y=+d.slice(0,4);M=+d.slice(5,7)-1;done('记下了')});
+  el('mmt-del').addEventListener('click',async function(){var r=ED;if(!r||!await confirmDlg('删除 '+cn(r.date)+' 这一条？删了找不回来。','删除'))return;D.list=D.list.filter(function(x){return x!==r});await put();done('已删除')})}
+function done(t){closeSheets();dots();_ibMmtPaint();toast(t)}
+async function edit(r,iso){await get();sheet();ED=r||null;var T=ymd(new Date());el('mmt-h').textContent=r?cn(r.date):'记一次';el('mmt-d').max=T;el('mmt-d').value=r?r.date:iso||T;el('mmt-t').value=r?r.time||'':'';el('mmt-x').value=r?r.note||'':'';
+  var w=r?r.who:vec(),L=ais();el('mmt-w').innerHTML=(w&&!L.some(function(c){return c.id===w})?'<option value="'+E(w)+'">（已不在列表里）</option>':'')+L.map(function(c){return '<option value="'+E(c.id)+'">'+E(cfgName(c))+'</option>'}).join('');el('mmt-w').value=w;el('mmt-wg').style.display=L.length>1?'':'none';
+  el('mmt-f').querySelectorAll('button').forEach(function(b){b.classList.toggle('on',!!r&&r.feel===b.textContent)});el('mmt-del').style.display=r?'':'none';openSheet('sheet-mmt')}
+window._ibMmtNew=function(){edit(null)};
+
+/* ── 桌面月历：小点，和点开某天后的那一行 ── */
+function dots(){if(!D)return;document.querySelectorAll('#cal-host .cal-cell[data-date]').forEach(function(c){var h=c.querySelector('.dots'),x=h&&h.querySelector('.mmt-dt');if(!h)return;var want=D.dot&&!c.classList.contains('dim')&&on(c.dataset.date).length;if(want&&!x)h.insertAdjacentHTML('beforeend','<i class="dt mmt-dt"></i>');else if(!want&&x)x.remove()})}
+function inDay(iso){var b=el('day-body');if(!b||iso>ymd(new Date()))return;var L=on(iso),d=document.createElement('div');
+  d.innerHTML=(L.length?'<div class="ds-lab">Us<span>我们</span></div><div class="mmt-l">'+L.map(row).join('')+'</div>':'')+'<button type="button" class="mmt-a">'+(L.length?'再记一次':'记下我们的时刻')+'</button>';b.appendChild(d);
+  d.querySelectorAll('[data-r]').forEach(function(x){x.addEventListener('click',function(){closeSheets();edit(D.list.find(function(r){return r.id===x.dataset.r}))})});
+  d.querySelector('.mmt-a').addEventListener('click',function(){closeSheets();edit(null,iso)})}
+
+/* ── 让 TA 知道（默认关） ── */
+window._ibMmtTail=async function(cfg){await get();if(!D.tell||!cfg||cfg._group)return '';var T=ymd(new Date()),L=D.list.filter(function(r){return r.who===cfg.id&&r.date<=T}).sort(function(a,b){return (b.date+(b.time||'')).localeCompare(a.date+(a.time||''))});if(!L.length)return '';
+  var s=stats(L,T),u=_amUserName();return '【你和'+u+'的亲密时刻】'+u+'自己记在日历里、愿意让你知道的，很私密。不用主动报次数或日期，也不用每次提起；聊到了再自然地接。\n最近一次：'+s.last+'（'+agoTx(s.ago)+'）；这个月 '+s.month+' 次。'
+    +L.filter(function(r){return r.feel||r.note}).slice(0,3).map(function(r){return '\n- '+r.date+(r.feel?' '+r.feel:'')+(r.note?'：'+r.note.slice(0,120):'')}).join('')};
+
+function start(){
+  var st=document.createElement('style');st.textContent='#ca-uscroll{display:none}#cal-app.ca-us #ca-uscroll{display:block}#cal-app.ca-us #ca-escroll{display:none}#ca-uscroll i,#day-body .mmt-l i{font-style:normal}.mmt-s{display:flex;gap:10px;padding:10px 8px 18px}.mmt-s div{flex:1;min-width:0}.mmt-s div:last-child{flex:1.35}.mmt-s b{display:block;font-size:1.15rem;font-weight:600;color:var(--tx)}.mmt-s i{font-size:.7rem;color:var(--tx2)}'
+   +'.mmt-c{padding:8px 10px 14px}.mmt-n{display:flex;align-items:center;justify-content:space-between}.mmt-n b{font-size:.92rem;font-weight:600;color:var(--tx)}.mmt-n button{width:44px;height:44px;border:0;background:none;color:var(--tx2);cursor:pointer;padding:12px}.mmt-n svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.mmt-g{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px}.mmt-g i{padding:4px 0 6px;text-align:center;font-size:.68rem;color:var(--tx3)}.mmt-g button{position:relative;height:44px;padding:0;border:0;background:none;color:var(--tx);font:inherit;font-size:.88rem;cursor:pointer}.mmt-g button b{position:relative;font-weight:500;font-variant-numeric:tabular-nums}.mmt-g button:disabled{color:var(--tx3);opacity:.5;cursor:default}.mmt-g .now b{color:var(--acc);font-weight:700}.mmt-g svg{position:absolute;left:50%;top:50%;width:42px;height:42px;transform:translate(-50%,-48%);fill:#eebccb}.mmt-g .has b{color:#7c2f4b;font-weight:600}body.theme-infernal .mmt-g svg{fill:#7d3e56}body.theme-infernal .mmt-g .has b{color:#ffdfe8}.mmt-g u{position:absolute;right:3px;top:3px;min-width:15px;padding:0 3px;border-radius:8px;background:#b0476c;color:#fff;font-size:.62rem;line-height:15px;text-align:center;text-decoration:none}'
+   +'#ca-uscroll .mmt-l{margin-top:12px;padding:2px 12px}.mmt-r{display:flex;gap:14px;align-items:flex-start;width:100%;padding:13px 2px;border:0;background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer}.mmt-r+.mmt-r{border-top:1px solid var(--line)}.mmt-r .d{flex:none;width:44px;text-align:center}.mmt-r .d b{display:block;font-size:1.05rem;font-weight:600}.mmt-r .d i{font-size:.68rem;color:var(--tx2)}.mmt-r .t{flex:1;min-width:0}.mmt-r .t b{font-size:.88rem;font-weight:500}.mmt-r .t i{display:block;margin-top:4px;font-size:.8rem;line-height:1.6;color:var(--tx2);overflow-wrap:anywhere;white-space:pre-wrap}.mmt-e{margin:26px 0;text-align:center;font-size:.84rem;color:var(--tx2)}.mmt-o{margin:18px 8px 0}.mmt-o summary{padding:12px 0;font-size:.84rem;color:var(--tx2);cursor:pointer}.mmt-a{display:block;margin:14px auto 0;padding:10px 14px;border:0;background:none;color:var(--acc);font:inherit;font-size:.84rem;cursor:pointer}'
+   +'.mmt-f{display:flex;flex-wrap:wrap;gap:8px}.mmt-f button{padding:8px 15px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--tx2);font:inherit;font-size:.84rem;cursor:pointer}.mmt-f .on{border-color:var(--acc);color:var(--acc);font-weight:600}#sheet-mmt textarea{line-height:1.6}#sheet-mmt .btn.danger{flex:none}.cal-cell .mmt-dt{background:#c25b82}';
+  document.head.appendChild(st);
+  var app=el('cal-app');if(app&&!el('ca-uscroll')){var p=document.createElement('div');p.className='ca-scroll';p.id='ca-uscroll';app.appendChild(p)}
+  var m0=mountSheet;mountSheet=function(){var r=m0.apply(this,arguments);dots();return r};
+  var d0=openDaySheet;openDaySheet=async function(iso){var r=await d0.apply(this,arguments);try{await get();inDay(iso)}catch(e){}return r};
+  get().then(dots).catch(function(){});window.addEventListener('ib-imported',function(){D=null;get().then(function(){dots();if(app&&app.classList.contains('ca-us'))_ibMmtPaint()}).catch(function(){})})}
+var t=setInterval(function(){if(!window._ibBootDone)return;clearInterval(t);try{if(db)start()}catch(e){console.error('[IB 我们]',e)}},300);
+})();
