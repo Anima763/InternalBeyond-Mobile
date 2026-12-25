@@ -12809,7 +12809,7 @@ async function _memJudgeM(mems,cfg,q,opt,msgs,qxm){
     const user='这一句：'+String(q||'').replace(/\s+/g,' ').slice(0,300)+'\n'+(prev?('前面几句：\n'+prev+'\n'):'')+'\n候选记忆（编号｜日期｜标题｜概述｜正文开头）：\n'+J.menu.map((c,i)=>(i+1)+'｜'+c.d+'｜'+c.t+'｜'+c.s+'｜'+c.b).join('\n')+'\n\n这些候选是按字面和意思粗捞的，常有不相关的。分两种情况判断——这一句落在一件具体的事上：只挑讲那同一件事的候选，同一个人的别的事不算；这一句只是提到某个人或某样东西、没落到哪件事：挑讲这个人或这样东西本身的，有话题卡就挑话题卡。只是话题沾边或用词相近的不算，拿不准不挑。最多 3 条，按相关从强到弱；这一句只是寒暄、纯情绪，既没落在哪件事上、也没提到具体的人或东西，一条不挑。候选里标「主题…（共N条）」的是话题卡：这一句泛泛提到该话题时可以挑。why 写撞在哪一点（人名、事件、物件）。只输出 JSON：{"pick":[{"n":编号,"why":"十字以内的理由"}]}';
     const clean=Object.assign({},jc,{systemPrompt:'',streaming:false,thinkingEnabled:false,promptCache:false,webSearch:false});
     const ac=new AbortController(),t0=Date.now(),tm=setTimeout(()=>{try{ac.abort()}catch(e){}},tmo);
-    let r=null;try{r=await callAI(clean,[{role:'user',content:user}],'你是记忆筛选员，只输出 JSON。',()=>{},ac.signal,{maxTokens:300,_noThink:true})}finally{clearTimeout(tm)}
+    let r=null;try{r=await callAI(clean,[{role:'user',content:user}],'你是记忆筛选员，只输出 JSON。',()=>{},ac.signal,{maxTokens:600,_noThink:true,_quick:true})}finally{clearTimeout(tm)}
     const mt=String((r&&r.t)||'').match(/\{[\s\S]*\}/);if(!mt)return{judgeFallback:'判官没按格式答'};
     let o=null;try{o=JSON.parse(mt[0])}catch(e){return{judgeFallback:'判官没按格式答'}}
     const ids=[],why={};(Array.isArray(o&&o.pick)?o.pick:[]).forEach(p=>{const c=J.menu[(parseInt(p&&p.n,10)||0)-1];if(c&&ids.indexOf(c.id)<0&&ids.length<3){ids.push(c.id);why[c.id]=String((p&&p.why)||'').replace(/\s+/g,' ').slice(0,20)}});
@@ -13664,6 +13664,7 @@ function _effKindM(cfg,fmt,ep,model){var p=String((cfg&&cfg.provider)||'custom')
   if(p!=='custom'&&p!=='openrouter'&&_EFF_LV_M[p])return p;return (p==='custom'||p==='openrouter')?'custom_openai':''}
 function _effPickM(cfg,pa,fmt,ep,model){if(pa&&(pa._noThink||pa._effOff))return '';var v=_effRawM(cfg);if(!v)return '';var L=_EFF_LV_M[_effKindM(cfg,fmt,ep,model)];if(!L)return '';if(_effKindM(cfg,fmt,ep,model)==='glm'&&!_zpEffOkM(model,v))return '';/* v368-p：智谱型号不认的档不发，按型号默认 */for(var i=0;i<L.length;i++){if(L[i][0]===v)return v}return ''}
 function _effRejM(fmt,t){t=String(t||'');if(fmt==='anthropic')return /effort|output_config/i.test(t);if(fmt==='gemini')return /thinking_?level|thinking_?config/i.test(t);return /reasoning_effort|effort|enable_thinking|thinking_budget|thinking/i.test(t)}
+function _oaiQuickM(ep,model){return /^https:\/\/([a-z]+\.)?api\.openai\.com\//i.test(String(ep||''))&&/^gpt-(5\.[1-9]|[6-9])/i.test(String(model||''))}
 var _effWarnedM={};
 function _effWarnM(cfg,lv){try{var k=String((cfg&&cfg.id)||'')+'|'+lv;if(_effWarnedM[k])return;_effWarnedM[k]=1;toast('这个模型没接受推理强度「'+lv+'」，这一轮按默认发了；可在独立配置 · 模型行为里改')}catch(e){}}
 
@@ -13810,6 +13811,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
     const b={model:model,messages:msgs,stream:stream};
     b.max_tokens=maxT;
     if(pa&&pa._noThink&&!pa._noThinkOff&&_dsThinkOffM(cfg,ep,model))b.thinking={type:'disabled'};
+    if(pa&&pa._quick&&!pa._quickOff&&_oaiQuickM(ep,model)){b.reasoning_effort='none';delete b.max_tokens;b.max_completion_tokens=maxT}/* 判官 / 搜索单：OpenAI 官方的推理型号默认会先思考，把几百 token 的上限吃光，答案写不完 */
     try{var _ef=_effPickM(cfg,pa,fmt,ep,model);if(_ef){var _ek=_effKindM(cfg,fmt,ep,model);if(_ek==='qwen'){if(_ef==='off')b.enable_thinking=false;else{b.enable_thinking=true;var _qb={b2k:2048,b8k:8192,b32k:32768}[_ef];if(_qb)b.thinking_budget=_qb}}else if(_ef==='off')b.thinking={type:'disabled'};else b.reasoning_effort=_ef;_effSent=_ef}}catch(e){}
     const _zpLn=_zpM(cfg,ep)&&(!!(pa&&pa._zpLean)||!!_zpLeanM[String(cfg.id||'')]);
     if(cfg.promptCache!==false&&!_zpLn)b.prompt_cache_key='ib_'+String(cfg.id||'');
@@ -13826,6 +13828,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
     let errTxt=await res.text().catch(()=>'');try{var _il8=window._ibImgDiagLog;if(_il8&&_il8.length&&_il8[_il8.length-1].status===res.status&&!_il8[_il8.length-1].err)_il8[_il8.length-1].err=String(errTxt||'').replace(/\s+/g,' ').slice(0,220)}catch(e){}
     
     if(fmt==='openai'&&res.status>=400&&res.status<500&&!(pa&&pa._orNoCc)&&_orM(ep)&&/cache_control/i.test(errTxt)&&String(body||'').indexOf('"cache_control"')>=0)return callAI(cfg,_hist0,_sys0,onDelta,signal,Object.assign({},pa||{},{_orNoCc:true}));/* OpenRouter 转到的服务商不认缓存标记 → 去掉标记重发一次 */
+    if(pa&&pa._quick&&!pa._quickOff&&(res.status===400||res.status===422)&&String(body||'').indexOf('"reasoning_effort":"none"')!==-1&&_effRejM(fmt,errTxt))return callAI(cfg,_hist0,_sys0,onDelta,signal,Object.assign({},pa,{_quickOff:true}));/* 型号不认「不思考」→ 照原样重发一次，不打扰用户 */
     if(_effSent&&!(pa&&pa._effOff)&&(res.status===400||res.status===422)&&_effRejM(fmt,errTxt)){try{_effWarnM(cfg,_effSent)}catch(e){}return callAI(cfg,_hist0,_sys0,onDelta,signal,Object.assign({},pa||{},{_effOff:true}))}/* v366-p：型号 / 中转不认所选的推理强度（400 / 422 且报错指向它）→ 去掉这一项重发一次，提示一次 */
     if(res.status===400&&_zpM(cfg,ep)&&/"code"\s*:\s*"?12(?:10|14)(?!\d)/.test(errTxt)){
       if(_effSent&&!(pa&&pa._effOff)){try{_effWarnM(cfg,_effSent)}catch(e){}return callAI(cfg,_hist0,_sys0,onDelta,signal,Object.assign({},pa||{},{_effOff:true}))}
@@ -27495,7 +27498,7 @@ window._memQxM=async function(cfg,q,myMsgs,names){var t0=Date.now();
     var d=new Date(),day=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' 周'+'日一二三四五六'.charAt(d.getDay());
     var body=QX_T.replace('{DAY}',day).replace('{HIST}',hist||'（前面没有对话）').split('{U}').join(u).replace('{Q}',String(q||'').slice(0,400));
     var clean=Object.assign({},api,{systemPrompt:'',streaming:false,thinkingEnabled:false,promptCache:false,webSearch:false}),ac=new AbortController(),tm=setTimeout(function(){try{ac.abort()}catch(e){}},4000),r=null;/* v512-p：等 4 秒（原 2.5） */
-    try{r=await callAI(clean,[{role:'user',content:body}],'你是记忆检索的前哨，只输出 JSON。',function(){},ac.signal,{maxTokens:300,_noThink:true})}finally{clearTimeout(tm)}
+    try{r=await callAI(clean,[{role:'user',content:body}],'你是记忆检索的前哨，只输出 JSON。',function(){},ac.signal,{maxTokens:600,_noThink:true,_quick:true})}finally{clearTimeout(tm)}
     var mt=String((r&&r.t)||'').match(/\{[\s\S]*\}/);if(!mt){try{window._ibQxNoteM='没按格式答'}catch(x){}return null}var o=JSON.parse(mt[0]);
     var need=o.need!==false,src=String(q||'')+'\n'+hist,topic=need?String(o.topic||'').replace(/\s+/g,' ').trim().slice(0,60):'';
     var kws=(Array.isArray(o.keywords)?o.keywords:[]).map(function(x){return String(x||'').trim()}).filter(function(x){return x&&x.length<=20&&src.indexOf(x)!==-1}).slice(0,5),win=null;var probes=need?(Array.isArray(o.probes)?o.probes:[]).map(function(x){return String(x||'').replace(/\s+/g,' ').trim()}).filter(function(x){return x.length>=4&&x.length<=40}).slice(0,4):[];
