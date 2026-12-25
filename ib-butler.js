@@ -339,13 +339,15 @@ function start(){
   window.addEventListener('ib-imported',function(){BK=null;S.pgDirty=true;book().catch(function(){})});
   var ic=document.querySelector('.dw-item[data-page="icode"]');if(ic){var it=document.createElement('div');it.className='dw-item';it.style.cssText='--dh:212';it.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M6 16.5v-5.500a6 6 0 0 1 12 0v5.500l1.500 2h-15z"/><path d="M10 21h4M12 3v2"/></svg></span><span class="dw-en">Butler</span><span class="dw-cn">管家</span>';it.addEventListener('click',openHub);ic.parentNode.insertBefore(it,ic);
     var lb=it.cloneNode(true);lb.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7.5 4.5 4 4.5v13c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2v-13c-3.500 0-6 .5-8 2z"/><path d="M12 6.500v13"/></svg></span><span class="dw-en">Reading</span><span class="dw-cn">书房</span>';lb.addEventListener('click',openLib);ic.parentNode.insertBefore(lb,ic);
-    var wk=it.cloneNode(false);wk.id='dw-studio';wk.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 3.5v17M12 8h3.5M12 11.5h3.5"/></svg></span><span class="dw-en">Studio</span><span class="dw-cn">TA 的工作区</span>';wk.addEventListener('click',openPages);ic.parentNode.insertBefore(wk,lb);
+    var wk=it.cloneNode(false);wk.id='dw-studio';wk.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 3.5v17M12 8h3.5M12 11.5h3.5"/></svg></span><span class="dw-en">Studio</span><span class="dw-cn">TA 的工作区</span>';wk.addEventListener('click',openPages);ic.parentNode.insertBefore(wk,ic);
     /* 不常用的几项收进「更多」；原来的条目只是挪了位置，点击照旧 */
     var L=ic.parentNode,mo=it.cloneNode(false),bx=document.createElement('div');bx.id='dw-morebox';mo.id='dw-more';
     mo.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" style="stroke-width:2.600"/></svg></span><span class="dw-en">More</span><span class="dw-cn">更多</span>';
-    ['guide','icode','api','diy'].forEach(function(k){var x=L.querySelector('.dw-item[data-page="'+k+'"]');if(x)bx.appendChild(x)});
+    ['blog','letters','map','guide','icode','api','diy'].forEach(function(k){var x=L.querySelector('.dw-item[data-page="'+k+'"]');if(x)bx.appendChild(x)});
     var sp=it.cloneNode(false);sp.innerHTML='<span class="dw-med"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20a7.500 7.500 0 0 1 15 0"/></svg></span><span class="dw-en">Space</span><span class="dw-cn">名片</span>';sp.id='dw-space';sp.addEventListener('click',function(){_sec.profile='card';navTo('profile');window.scrollTo(0,0)});bx.insertBefore(sp,bx.firstChild);/* 主页下栏第二格换成聊天，Space 挪来这里 */
-    L.appendChild(mo);L.appendChild(bx);
+    /* 常用的排前面：聊天和记忆 → 世界书 → 书房、工作区 → 管家 */
+    var wb=el('dw-wb');lb.id='dw-lib';if(wb)L.insertBefore(wb,lb);
+    L.appendChild(it);L.appendChild(mo);L.appendChild(bx);
     mo.addEventListener('click',function(){if(L.classList.toggle('more'))bx.scrollIntoView({block:'end',behavior:'smooth'})})}
   document.addEventListener('click',function(e){var k=e.target.closest&&e.target.closest('.mark-line[data-id$="_wk"]');if(k&&k.textContent.indexOf('在工作区')>=0)openPages()});
   var nav=document.querySelectorAll('[data-page="api"]');nav.forEach(function(b){b.addEventListener('click',function(){if(!busy)fill()})});
