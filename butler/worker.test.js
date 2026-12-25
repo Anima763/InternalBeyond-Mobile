@@ -335,3 +335,23 @@ test('推送：内容可解、VAPID 签名有效、失效订阅会移除', async
   mockApi(() => new Response('', { status: 410 })); await call(env, '/test-push', {});
   assert.deepEqual(JSON.parse(env.m.get('subs')), []);
 });
+
+test('自动备份：只存取，别的设备不能盖，旧块在目录写成后才删', async () => {
+  const env = mkEnv(), id = 'a'.repeat(22), id2 = 'b'.repeat(22), H = { Authorization: 'Bearer ' + TOKEN };
+  const put = (i, b, h = H) => worker.fetch(new Request('https://b.example/bk/' + i, { method: 'POST', headers: h, body: b }), env);
+  const ix = o => ({ dev: 'd1', salt: 's', iter: 1, body: 'x', ...o });
+  assert.equal((await call(env, '/bk')).bk, null);
+  assert.equal((await put(id, new Uint8Array([1, 2, 255]), {})).status, 401);
+  assert.equal((await put(id, new Uint8Array([1, 2, 255]))).status, 200);
+  assert.deepEqual([...new Uint8Array(await (await worker.fetch(new Request('https://b.example/bk/' + id, { headers: H }), env)).arrayBuffer())], [1, 2, 255]);
+  assert.equal((await put('../plan', 'x')).status, 404);
+  assert.equal((await call(env, '/bk-index', { dev: 'd1' })).status, 400);
+  assert.equal((await call(env, '/bk-index', ix())).status, 200);
+  assert.equal((await call(env, '/bk-index', ix({ dev: 'd2' }))).status, 409);
+  await put(id2, 'y');
+  assert.equal((await call(env, '/bk-index', ix({ dev: 'd2', take: true, drop: [id, 'plan', '../x'] }))).status, 200);
+  assert.deepEqual((await call(env, '/bk-ids')).ids, [id2]);
+  env.m.set('plan', '{}');
+  assert.equal((await call(env, '/bk-clear', {})).more, false);
+  assert.deepEqual([...env.m.keys()], ['plan']);
+});

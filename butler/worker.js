@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 18;
+const VERSION = 19;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -27,6 +27,7 @@ const PAL_WEEK = 3;          // 七天里最多聊几次；定时醒来一天最
 const PAL_OUT = 2000;        // 聊天时每一句最多输出（含思考）
 const PAL_KEEP = 20;         // 云端留最近几次聊天，更早的在 IB 本机
 const RELAY = ['music.163.com', 'open.weixin.qq.com', 'lp.open.weixin.qq.com', 'ssl.ptlogin2.qq.com', 'ssl.ptlogin2.graph.qq.com', 'graph.qq.com'];   // 音乐中转只去这几处
+const BK_MAX = 20 * 1048576; // 自动备份：一块最大多少
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 export default {
@@ -88,6 +89,7 @@ async function route(req, env, ctx) {
   const m = req.method + ' ' + p;
 
   if (m === 'GET /hello') return json({ ok: true, version: VERSION, vapid: (await vapid(env)).pub });
+  if (p === '/bk' || p.startsWith('/bk/') || p.startsWith('/bk-')) return backup(req, env, p, m);
   if (m === 'POST /sync') {
     const b = await req.json(), bad = checkSync(b);
     if (bad) return json({ error: bad }, 400);
@@ -383,6 +385,40 @@ async function chatPal(env, s, chats, first, charge, until) {
 }
 /* ── 健康小结：快捷指令把「查找健康样本」的结果原样送来（一行一条），在这里算成几句话，原始数据不留 ── */
 /* 音乐中转：浏览器不能直接访问网易云和 QQ 音乐的登录接口，由这里转一道。什么都不存；请求头的写法照 IB 说明书里的中转代码 */
+/* 自动备份：IB 在手机上用你自己的备份密码加密好才送来，这里只存取，解不开。
+   bk = 目录（{dev,salt,iter,at,body}），bk:<编号> = 一块内容。目录写成以后才删旧块，中途断掉也不会坏。 */
+const BK_ID = /^[A-Za-z0-9_-]{16,40}$/;
+async function backup(req, env, p, m) {
+  const cur = () => env.KV.get('bk', 'json');
+  if (m === 'GET /bk') return json({ bk: await cur() });
+  if (m === 'GET /bk-ids') {
+    const ids = []; let c; do { const l = await env.KV.list({ prefix: 'bk:', cursor: c }); ids.push(...l.keys.map(k => k.name.slice(3))); c = l.list_complete === false ? l.cursor : null; } while (c);
+    return json({ ids });
+  }
+  if (m === 'POST /bk-index') {
+    const b = await req.json().catch(() => null);
+    if (!b || typeof b.body !== 'string' || !b.body || typeof b.salt !== 'string' || !(b.iter > 0) || typeof b.dev !== 'string' || !b.dev) return json({ error: '备份目录不完整' }, 400);
+    const old = await cur();
+    if (old && old.dev !== b.dev && !b.take) return json({ error: '另一台设备在用这份备份' }, 409);
+    await env.KV.put('bk', JSON.stringify({ dev: b.dev, salt: b.salt, iter: b.iter, at: Date.now(), body: b.body }));
+    for (const id of arr(b.drop).filter(x => BK_ID.test(String(x))).slice(0, 200)) await env.KV.delete('bk:' + id);
+    return json({ ok: true });
+  }
+  if (m === 'POST /bk-clear') {      // 目录先删；一次删不完，由 IB 接着叫
+    await env.KV.delete('bk'); const l = await env.KV.list({ prefix: 'bk:' }), some = l.keys.slice(0, 200);
+    for (const k of some) await env.KV.delete(k.name);
+    return json({ ok: true, more: l.keys.length > some.length || l.list_complete === false });
+  }
+  const id = p.startsWith('/bk/') ? p.slice(4) : '';
+  if (!BK_ID.test(id)) return json({ error: '没有这个接口' }, 404);
+  if (req.method === 'POST') {
+    const d = await req.arrayBuffer();
+    if (!d.byteLength || d.byteLength > BK_MAX) return json({ error: '这一块太大或是空的' }, 413);
+    await env.KV.put('bk:' + id, d); return json({ ok: true });
+  }
+  const d = await env.KV.get('bk:' + id, 'arrayBuffer');
+  return d ? new Response(d, { headers: { ...CORS, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : json({ error: '这一块不在了' }, 404);
+}
 async function relayKey(env) { return b64((await sha('ib-butler-relay:' + env.BUTLER_TOKEN)).slice(0, 24)); }
 async function relay(req, env) {
   const C = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') || '*', 'Access-Control-Expose-Headers': '*', 'Cache-Control': 'no-store' };
