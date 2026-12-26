@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 21;
+const VERSION = 22;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -91,18 +91,19 @@ async function route(req, env, ctx) {
 
   if (m === 'GET /hello') return json({ ok: true, version: VERSION, vapid: (await vapid(env)).pub });
   if (p === '/bk' || p.startsWith('/bk/') || p.startsWith('/bk-')) return backup(req, env, p, m);
-  if (m === 'POST /sync') {
+  if (m === 'POST /sync' || m === 'POST /sync2') {        // 2：第二位，自己的时间、资料和工作区；另开一个地址，旧版管家会直接拒绝，不会盖掉第一位
+    const two = p === '/sync2' ? '2' : '';
     const b = await req.json(), bad = checkSync(b);
     if (bad) return json({ error: bad }, 400);
-    await env.KV.put('snapshot', await seal(env, b.snapshot));
-    const old = await env.KV.get('plan', 'json'), plan = { ...b.plan, times: [...new Set(b.plan.times)].sort(), seed: (old && old.seed) || b64(crypto.getRandomValues(new Uint8Array(12))) };
-    if (JSON.stringify(old) !== JSON.stringify(plan)) await env.KV.put('plan', JSON.stringify(plan));
+    await env.KV.put('snapshot' + two, await seal(env, b.snapshot));
+    const old = await env.KV.get('plan' + two, 'json'), plan = { ...b.plan, times: [...new Set(b.plan.times)].sort(), seed: (old && old.seed) || b64(crypto.getRandomValues(new Uint8Array(12))) };
+    if (JSON.stringify(old) !== JSON.stringify(plan)) await env.KV.put('plan' + two, JSON.stringify(plan));
     const pk = 'pages:' + b.snapshot.fid; let pages;
     try { pages = await readPages(env, b.snapshot.fid); }
     catch (e) { await env.KV.put('lost:' + pk, await env.KV.get(pk)); await env.KV.delete(pk); pages = { list: [], next: 0 }; }   // 换过密码、解不开：挪到一边，由 IB 用本机那份补回来
     let nv = 0; try { nv = (await readViews(env, b.snapshot.fid)).length; } catch (e) { const k = 'views:' + b.snapshot.fid; await env.KV.put('lost:' + k, await env.KV.get(k)); await env.KV.delete(k); }
     let nc = 0; try { nc = (await readChats(env, b.snapshot.fid)).length; } catch (e) { const k = 'chats:' + b.snapshot.fid; await env.KV.put('lost:' + k, await env.KV.get(k)); await env.KV.delete(k); }
-    const use = await usageNow(env, plan), est = estimate(b.snapshot, buildPrompt(b.snapshot, [], 'cron', Date.now(), [], pages, { win: windowOf(b.snapshot, Date.now()) }));
+    const use = await usageNow(env, plan, two), est = estimate(b.snapshot, buildPrompt(b.snapshot, [], 'cron', Date.now(), [], pages, { win: windowOf(b.snapshot, Date.now()) }));
     return json({ ok: true, at: Date.now(), est, outMax: OUT_MAX, maxCost: cost(use, est, OUT_MAX), web: !!plan.web && canWeb(b.snapshot), webCost: webMax(use, est), usage: use, pages: pages.list.length, views: nv, chats: nc });
   }
   if (m === 'GET /relay-key') return json({ key: await relayKey(env) });
@@ -178,10 +179,11 @@ async function route(req, env, ctx) {
     return json({ ok: true });
   }
   if (m === 'POST /test-push') return json(await pushAll(env, { title: 'IB 管家', body: '通知通了。这条是管家发的测试，不是 TA 说的话。', route: '' }));
-  if (m === 'POST /wake') {
-    const p = wake(env, 'manual', '手动');
-    if (ctx && ctx.waitUntil) ctx.waitUntil(p);       // 手机中途断开也尽量把这次做完、记上账
-    return json(await p);
+  if (m === 'POST /off2') { for (const k of KEYS2) await env.KV.delete(k); return json({ ok: true }); }   // 不再叫第二位；工作区留着
+  if (m === 'POST /wake' || m === 'POST /wake2') {
+    const w = wake(env, 'manual', '手动', '', p === '/wake2' ? '2' : '');
+    if (ctx && ctx.waitUntil) ctx.waitUntil(w);       // 手机中途断开也尽量把这次做完、记上账
+    return json(await w);
   }
   if (m === 'GET /inbox') return json({ messages: await inbox(env) });
   if (m === 'POST /ack') {
@@ -192,7 +194,7 @@ async function route(req, env, ctx) {
   if (m === 'GET /log') return json({ log: await readLog(env), usage: await usageNow(env, await env.KV.get('plan', 'json')) });
   if (m === 'POST /erase') {   // 停用：删掉全部资料，只留推送用的密钥对和用量数字（重新启用不会让额度从头算）
     await photosClear(env);                            // 要在删掉照片清单之前
-    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin', 'health', 'shotday', 'shotnow', 'lookday', 'weread', 'bookday', 'photoidx', 'palhold']) await env.KV.delete(k);
+    for (const k of ['plan', 'snapshot', 'subs', 'state', 'log', 'origin', 'health', 'shotday', 'shotnow', 'lookday', 'weread', 'bookday', 'photoidx', 'palhold', ...KEYS2]) await env.KV.delete(k);
     for (const k of await msgKeys(env)) await env.KV.delete(k);
     await seenClear(env);
     for (const prefix of ['pages:', 'views:', 'chats:', 'lost:']) for (const k of (await env.KV.list({ prefix })).keys) await env.KV.delete(k.name);
@@ -241,39 +243,44 @@ function local(tz, ts) {
     .formatToParts(new Date(ts)).forEach(x => { o[x.type] = x.value; });
   return { day: o.year + '-' + o.month + '-' + o.day, min: Number(o.hour) * 60 + Number(o.minute) };
 }
-async function tick(env, now) {
-  const plan = await env.KV.get('plan', 'json');
+const KEYS2 = ['plan2', 'snapshot2', 'state2'];
+async function tick(env, now) {                       // 两位一前一后：日志和用量是同一份，同时写会互相盖掉
+  try { await tickOne(env, now, ''); }
+  finally { if (await env.KV.get('plan2')) await tickOne(env, now, '2'); }
+}
+async function tickOne(env, now, two) {
+  const plan = await env.KV.get('plan' + two, 'json');
   if (!plan || !plan.on) return;
-  const state = await env.KV.get('state', 'json') || {}, slot = dueSlot(plan, state, now);
+  const state = await env.KV.get('state' + two, 'json') || {}, slot = dueSlot(plan, state, now);
   if (!slot) return;
   const save = async done => {
     state[slot.key] = { n: slot.n + 1, done };
     Object.keys(state).sort().slice(0, -30).forEach(k => delete state[k]);
-    await env.KV.put('state', JSON.stringify(state));
+    await env.KV.put('state' + two, JSON.stringify(state));
   };
   await save(false);                                  // 先记再叫：中途出事也不会无限重叫
-  const r = await wake(env, 'cron', slot.time, slot.key);
+  const r = await wake(env, 'cron', slot.time, slot.key, two);
   if (r.result !== 'error' || r.billed) { await new Promise(ok => setTimeout(ok, 1100)); await save(true); }   // KV 同一个键每秒只能写一次
 }
 
 /* ── 叫醒 TA ── */
-async function wake(env, kind, slot, key) {
-  const t0 = Date.now(), rec = { at: t0, key: key || 'manual ' + t0, kind, slot, result: 'error', detail: '', model: '' };   // 同一次到点的几次重试共用一个 key
+async function wake(env, kind, slot, key, two = '') {   // two：第二位。只有自己的资料、窗外和工作区；健康、手机记录、照片、划线、朋友聊天都是给第一位的，不带给 TA
+  const t0 = Date.now(), rec = { at: t0, key: (key ? key + (two && ' #2') : 'manual ' + t0), kind, slot, result: 'error', detail: '', model: '' };   // 同一次到点的几次重试共用一个 key
   try {
-    const raw = await env.KV.get('snapshot');
+    const raw = await env.KV.get('snapshot' + two);
     if (!raw) throw new Error('还没有同步过资料');
     const s = await unseal(env, raw);
     rec.model = s.api.model; rec.fid = s.fid;
-    const plan = await env.KV.get('plan', 'json'), use = await usageNow(env, plan), pages = await readPages(env, s.fid);
-    s.health = await lastHealth(env).catch(() => null);
-    const waiting = await inbox(env), past = (await readLog(env)).filter(r => r.fid === s.fid), rd = await reading(env, s, t0), win = windowOf(s, t0), mk = o => buildPrompt(s, waiting, kind, t0, past, pages, { ...o, rd, win });
+    const plan = await env.KV.get('plan' + two, 'json'), use = await usageNow(env, plan, two), pages = await readPages(env, s.fid);
+    s.health = two ? null : await lastHealth(env).catch(() => null); if (two) s.pal = null;
+    const waiting = (await inbox(env)).filter(x => x.fid === s.fid), past = (await readLog(env)).filter(r => r.fid === s.fid), rd = two ? { conf: null, books: [], list: [], ask: [], show: [], fresh: [], changed: false, err: '' } : await reading(env, s, t0), win = windowOf(s, t0), mk = o => buildPrompt(s, waiting, kind, t0, past, pages, { ...o, rd, win });
     const prompt = mk({}), est = estimate(s, prompt), web = !!(plan && plan.web) && canWeb(s) && webOk(use, est);
     const max = est + OUT_MAX, maxCost = cost(use, est, OUT_MAX);
     const charge = async (tin, tout, steps = 0, extra = false, price = null) => {   // price：朋友那边的单价，只算钱，不占 TA 每天的 token
       const c = cost(price ? { price } : use, tin, tout) + steps * WEB_FEE;
       rec.billed = true; rec.tok = (rec.tok || 0) + tin + tout; rec.cost = (rec.cost || 0) + c;   // 收了费的失败不再重试
       use.used += price ? 0 : extra ? tout : steps ? Math.min(tin, est) + tout : tin + tout; use.cost += c; if (steps) use.webDay = use.day;   // 上网、翻记录多出来的输入只算钱，不占每天的 token，免得少醒一次
-      await env.KV.put('usage', JSON.stringify({ day: use.day, used: use.used, month: use.month, cost: use.cost, webDay: use.webDay }));
+      await env.KV.put('usage', JSON.stringify({ day: use.day, used: two ? use.other : use.used, used2: two ? use.used : use.other, month: use.month, cost: use.cost, webDay: use.webDay }));
     };
     let webFail = '';
     const ask = async (opt, extra) => {
@@ -294,9 +301,9 @@ async function wake(env, kind, slot, key) {
     if (use.cost + maxCost > use.monthly) { rec.result = 'budget'; rec.detail = '本月已用约 ' + use.cost.toFixed(2) + '，上限 ' + use.monthly + '，这次最多还要 ' + maxCost.toFixed(2); }
     else if (use.used + max > use.budget) { rec.result = 'budget'; rec.detail = '今天已用 ' + use.used + ' token，上限 ' + use.budget + '，这次最多还要 ' + max; }
     else {
-      const shots = await shotsAll(env), seen = [...seenLines(await seenAll(env), s.tz, t0), ...shotLines(shots, s.tz)], today = local(s.tz, t0).day;
+      const shots = two ? [] : await shotsAll(env), seen = two ? [] : [...seenLines(await seenAll(env), s.tz, t0), ...shotLines(shots, s.tz)], today = local(s.tz, t0).day;
       const look = seen.length > 0 && (kind === 'manual' || await env.KV.get('lookday') !== today) && use.cost + maxCost * 2 <= use.monthly;
-      const np = await env.KV.get('photohold') ? 0 : (await photoKeys(env)).length, album = use.cost + maxCost * 2 + cost(use, np * PHOTO_TOK, 0) <= use.monthly ? np : 0;
+      const np = two || await env.KV.get('photohold') ? 0 : (await photoKeys(env)).length, album = use.cost + maxCost * 2 + cost(use, np * PHOTO_TOK, 0) <= use.monthly ? np : 0;
       const books = rd.fresh.length > 0 && (kind === 'manual' || await env.KV.get('bookday') !== today) && use.cost + maxCost * 2 <= use.monthly;
       const chats = s.pal ? await readChats(env, s.fid) : [], palMax = s.pal ? PAL_ROUNDS * (cost(s.pal, 4000, PAL_OUT) + cost(use, tokens(s.sys || '') + 4000, PAL_OUT)) : 0;
       const pal = s.pal && chats.filter(c => c.at > t0 - 6048e5).length < PAL_WEEK && paced(use, maxCost + palMax)
@@ -623,9 +630,9 @@ async function readLog(env) {                          // 留言是 TA 写的话
   return log;
 }
 /* ── 额度：每天的 token 上限 + 每月的金额上限，手动和定时一起算；可能超就不调用 ── */
-async function usageNow(env, plan) {
+async function usageNow(env, plan, two) {   // 每天的 token 两位各算各的，每月的钱合在一起
   const p = plan || {}, day = local(p.tz || 'UTC', Date.now()).day, month = day.slice(0, 7), u = await env.KV.get('usage', 'json') || {};
-  return { day, month, used: u.day === day ? u.used : 0, cost: u.month === month ? u.cost || 0 : 0, webDay: u.webDay || '', budget: p.budget || BUDGET, monthly: p.monthly || MONTHLY, price: p.price || PRICE };
+  return { day, month, used: u.day === day ? u[two ? 'used2' : 'used'] || 0 : 0, other: u.day === day ? u[two ? 'used' : 'used2'] || 0 : 0, cost: u.month === month ? u.cost || 0 : 0, webDay: u.webDay || '', budget: p.budget || BUDGET, monthly: p.monthly || MONTHLY, price: p.price || PRICE };
 }
 function cost(use, tin, tout) { return (tin * use.price[0] + tout * use.price[1]) / 1e6; }
 /* 上网：只支持 OpenAI 官方接口自带的网页搜索。每天一次；这个月花得比日子快就先不上网，保住平常的醒来 */

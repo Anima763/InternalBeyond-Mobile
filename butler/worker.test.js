@@ -377,3 +377,25 @@ test('自动备份：只存取，别的设备不能盖，旧块在目录写成�
   assert.equal((await call(env, '/bk-clear', {})).more, false);
   assert.deepEqual([...env.m.keys()], ['plan']);
 });
+
+test('第二位：自己的时间、资料、工作区；不带第一位的私事；月度合算、每日分开；停掉不影响第一位', async () => {
+  const env = mkEnv(), two = sync('anthropic'); two.snapshot = { ...two.snapshot, fid: 'f2', name: '乙', sys: '乙的人设', win: [{ title: '灯塔', text: '海边的灯' }] }; two.plan = { ...two.plan, times: ['11:00'], price: [4, 20] };
+  const bodies = []; let say = '<say>第一位说的</say>';
+  mockApi((u, o) => { if (/push/.test(u)) return new Response('', { status: 201 }); bodies.push(o.body); return JSON.parse(o.body).max_tokens && !/"stream"/.test(o.body) ? Response.json({ content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '<page title="窗">灯塔。</page><note>看了会儿</note>' }], usage: { input_tokens: 1000, output_tokens: 100 } }) : Response.json({ choices: [{ message: { content: say } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }); });
+  await call(env, '/sync', sync()); const first = env.m.get('snapshot'); assert.equal((await call(env, '/sync2', two)).pages, 0); assert.equal(env.m.get('snapshot'), first);
+  const key = (await call(env, '/health')).key; await worker.fetch(new Request('https://b.example/health?k=' + key, { method: 'POST', body: JSON.stringify({ steps: '4321' }) }), env); await worker.fetch(new Request('https://b.example/seen?app=X&k=' + key), env);
+  await call(env, '/wake', {}); assert.match(bodies[0], /4321/);
+  const r = await call(env, '/wake2', {}); assert.equal(r.result, 'pass'); assert.equal(r.fid, 'f2');
+  assert.match(bodies[1], /乙的人设/); assert.match(bodies[1], /灯塔：海边的灯/); assert.doesNotMatch(bodies[1], /4321|第一位说的|<look|<friend|<photos/);
+  assert.equal((await call(env, '/pages?fid=f2')).list[0].title, '窗'); assert.equal((await call(env, '/pages?fid=f1')).list.length, 0);
+  const u = JSON.parse(env.m.get('usage')); assert.deepEqual([u.used, u.used2], [1100, 1100]); assert.ok(Math.abs(u.cost - (.008 + .006)) < 1e-9);
+  await runCron(env, at('2027-01-05T09:03:00Z')); await runCron(env, at('2027-01-05T10:03:00Z')); await runCron(env, at('2027-01-05T10:08:00Z'));
+  assert.deepEqual((await call(env, '/log')).log.slice(0, 2).map(x => x.fid), ['f2', 'f1']); assert.equal((await call(env, '/log')).log.length, 4);
+  await call(env, '/off2', {}); assert.equal((await call(env, '/pages?fid=f2')).list.length, 2); await runCron(env, at('2027-01-06T10:03:00Z')); assert.equal((await call(env, '/log')).log.length, 4); assert.ok(env.m.get('plan'));
+  await call(env, '/sync2', two); await call(env, '/erase', {}); assert.ok(!env.m.get('plan2') && !env.m.get('snapshot2'));
+});
+test('第二位：两位同一时刻到点，日志和花费都在；第一位出故障也叫第二位', async () => {
+  const env = mkEnv(), two = sync(); two.snapshot = { ...two.snapshot, fid: 'f2', api: { ...two.snapshot.api, key: 'k2' } }; await call(env, '/sync', sync()); await call(env, '/sync2', two);
+  mockApi((u, o) => o.headers.Authorization === 'Bearer k2' ? reply('<rest/>') : new Response('no', { status: 500 }));
+  await runCron(env, at('2027-01-05T09:03:00Z')); assert.deepEqual((await call(env, '/log')).log.map(x => [x.fid, x.result]), [['f2', 'pass'], ['f1', 'error']]);
+});
