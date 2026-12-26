@@ -246,7 +246,9 @@ test('窗外：从同步来的一批里抽三条，每次不同；没有就照�
   const A = []; for (let i = 0; i < 6; i++) A.push(await got(Date.now() + i * 3600000));
   assert.ok(A.every(x => x.length === 3 && new Set(x).size === 3)); assert.ok(new Set(A.map(String)).size > 3); assert.ok(body.length < 3000);
   assert.ok(!(await env.KV.get('snapshot')).includes('词1'));
-  S.snapshot.win = []; await call(env, '/sync', S); const r = await call(env, '/wake', {}); assert.equal(r.result, 'pass'); assert.ok(r.detail.includes('没有随机词条')); assert.ok(!body.includes('【窗外】'));
+  S.snapshot.win = []; await call(env, '/sync', S); const r = await call(env, '/wake', {}); assert.equal(r.result, 'pass'); assert.ok(!body.includes('【窗外】'));
+  const raw = await env.KV.get('log'), L = (await call(env, '/log')).log; assert.ok(!/词\d/.test(raw)); assert.deepEqual(L[0].win, []); assert.deepEqual(L.slice(1, 7).map(x => x.win).sort(), A.sort());
+  assert.ok(!/词\d/.test(body));                          // 给 TA 的过往记录里不提放过什么
 });
 test('选择不联系：不留消息、不推送、当天不再叫', async () => {
   const env = mkEnv(); let n = 0; await call(env, '/sync', sync());

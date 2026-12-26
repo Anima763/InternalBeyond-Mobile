@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 20;
+const VERSION = 21;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -301,6 +301,7 @@ async function wake(env, kind, slot, key) {
       const chats = s.pal ? await readChats(env, s.fid) : [], palMax = s.pal ? PAL_ROUNDS * (cost(s.pal, 4000, PAL_OUT) + cost(use, tokens(s.sys || '') + 4000, PAL_OUT)) : 0;
       const pal = s.pal && chats.filter(c => c.at > t0 - 6048e5).length < PAL_WEEK && paced(use, maxCost + palMax)
         && (kind === 'manual' || (!chats.some(c => local(s.tz, c.at).day === today) && !await env.KV.get('palhold'))) ? { name: s.pal.name, last: chats[chats.length - 1] } : null;
+      rec.win = await seal(env, win.map(x => x.title));   // 窗外放了哪几条：只给你在日志里看，不写进给 TA 的过往记录
       let { out, r } = await ask({ web, look, album, books, pal });
       const wantLook = look && r.look, wantAlbum = album && r.album, wantBook = books && r.book;
       if ((wantLook || wantAlbum || wantBook) && !r.parts.length && !r.writes.length && !r.views.length && !r.friend) {   // TA 说想看，才把东西给 TA，再问一次
@@ -332,7 +333,7 @@ async function wake(env, kind, slot, key) {
       if (rd.changed) await env.KV.put('views:' + s.fid, await seal(env, rd.list));
       if (said.length) rec.views = await seal(env, said);
       if (note) rec.note = await seal(env, note);
-      rec.detail = [out.cut ? '写到单次上限，后面的没写完' : '', webFail ? '这次没能上网：' + webFail : '', Array.isArray(s.win) && !s.win.length ? '这次没有随机词条' : '', rd.err ? '这次没连上微信读书：' + rd.err : '', talk && talk.err ? '和' + pal.name + '没聊完：' + talk.err : ''].filter(Boolean).join('；');
+      rec.detail = [out.cut ? '写到单次上限，后面的没写完' : '', webFail ? '这次没能上网：' + webFail : '', rd.err ? '这次没连上微信读书：' + rd.err : '', talk && talk.err ? '和' + pal.name + '没聊完：' + talk.err : ''].filter(Boolean).join('；');
       rec.result = 'pass';
       if (parts.length) {
         const base = Date.now();
@@ -618,7 +619,7 @@ export function applyWrites(book, writes, next, now, cites = []) {
 }
 async function readLog(env) {                          // 留言是 TA 写的话，和聊天一样加密存放
   const log = await env.KV.get('log', 'json') || [];
-  for (const r of log) for (const k of ['note', 'wrote', 'web', 'views']) if (r[k]) try { r[k] = await unseal(env, r[k]); } catch (e) { delete r[k]; }
+  for (const r of log) for (const k of ['note', 'wrote', 'web', 'views', 'win']) if (r[k]) try { r[k] = await unseal(env, r[k]); } catch (e) { delete r[k]; }
   return log;
 }
 /* ── 额度：每天的 token 上限 + 每月的金额上限，手动和定时一起算；可能超就不调用 ── */
