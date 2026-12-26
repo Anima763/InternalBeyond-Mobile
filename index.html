@@ -20611,23 +20611,44 @@ async function _ibMemSearchExecM(cfg,q){
   }
   
   const docs=[];
-  vis.forEach(m=>{const t=[m.title,m.content,m.summary,_arrM(m.tags,/[,，、\s]+/).join(' ')].filter(Boolean).join(' ');docs.push({src:'记忆库',old:!!m.supersededBy,id:String(m.id),t:String(m.title||m.summary||'').replace(/\s+/g,' ').slice(0,40),x:(m.title?m.title+'：':'')+String(m.content||m.summary||''),low:String(t).toLowerCase(),lt:String(_arrM(m.tags,/[,，、\s]+/).join(' ')).toLowerCase(),ls:String((m.title||'')+' '+(m.summary||'')).toLowerCase(),lb:String(m.content||'').toLowerCase()})});
-  (ams||[]).forEach(e=>{const lo=String(e.content||'').toLowerCase();docs.push({src:'记忆档案',id:'am_'+String(e.id),t:'[档案] '+String(e.content||'').replace(/\s+/g,' ').slice(0,36),x:String(e.content||''),low:lo,lt:'',ls:lo,lb:''})});/* 档案条目本身就是概述，按概述档计 */
+  vis.forEach(m=>{const t=[m.title,m.content,m.summary,_arrM(m.tags,/[,，、\s]+/).join(' ')].filter(Boolean).join(' ');docs.push({src:'记忆库',old:!!m.supersededBy,id:String(m.id),t:String(m.title||m.summary||'').replace(/\s+/g,' ').slice(0,40),x:(m.title?m.title+'：':'')+String(m.content||m.summary||''),ti:String(m.title||''),body:String(m.content||m.summary||''),lh:String(m.title||'').toLowerCase()+(m.content?' '+String(m.summary||'').toLowerCase():''),low:String(t).toLowerCase(),lt:String(_arrM(m.tags,/[,，、\s]+/).join(' ')).toLowerCase(),ls:String((m.title||'')+' '+(m.summary||'')).toLowerCase(),lb:String(m.content||'').toLowerCase()})});
+  (ams||[]).forEach(e=>{const lo=String(e.content||'').toLowerCase();docs.push({src:'记忆档案',id:'am_'+String(e.id),t:'[档案] '+String(e.content||'').replace(/\s+/g,' ').slice(0,36),x:String(e.content||''),ti:'',body:String(e.content||''),lh:'',low:lo,lt:'',ls:lo,lb:''})});/* 档案条目本身就是概述，按概述档计 */
   const terms=[],seen9={};
   kws.forEach(k=>{const kl=String(k).toLowerCase();if(!seen9[kl]){seen9[kl]=1;terms.push({t:kl,w:3})}
     (kl.match(/[\u4e00-\u9fff]{2,}/g)||[]).forEach(run=>{for(let i9=0;i9+2<=run.length;i9++){const bg=run.slice(i9,i9+2);if(!seen9[bg]){seen9[bg]=1;terms.push({t:bg,w:1})}}});});
   const occ9=(h,n)=>{let c=0,i9=0;while((i9=h.indexOf(n,i9))!==-1){c++;i9+=n.length}return c};
   const N9=docs.length||1;let avg9=0;docs.forEach(d=>avg9+=d.low.length);avg9=avg9/N9||1;
   terms.forEach(T=>{let df=0;docs.forEach(d=>{if(d.low.indexOf(T.t)!==-1)df++});T.idf=Math.log(1+(N9-df+0.5)/(df+0.5))});
-  const hits=[];
-  docs.forEach(d=>{let s9=0;terms.forEach(T=>{const tf=('lb' in d)?(3*occ9(d.lt,T.t)+2*occ9(d.ls,T.t)+occ9(d.lb,T.t)):occ9(d.low,T.t);/* v316-p：标签命中 ×3、标题概述 ×2、正文 ×1 */if(tf)s9+=T.w*T.idf*(tf*2.5)/(tf+1.5*(0.25+0.75*d.low.length/avg9))});if(s9>0)hits.push({n:d.old?s9*0.5:s9,src:d.src,x:d.x,id:d.id,t:d.t,old:d.old})});
+  const bm=d=>{let s9=0;terms.forEach(T=>{const tf=('lb' in d)?(3*occ9(d.lt,T.t)+2*occ9(d.ls,T.t)+occ9(d.lb,T.t)):occ9(d.low,T.t);/* v316-p：标签命中 ×3、标题概述 ×2、正文 ×1 */if(tf)s9+=T.w*T.idf*(tf*2.5)/(tf+1.5*(0.25+0.75*d.low.length/avg9))});return s9};
+  const tag9=d=>'· ['+d.src+'] ',end9=d=>(d.old?' [已过时]':'')+((d.src==='记忆库'&&d.id)?'（id:'+d.id+'）':''),lab9='检索记忆库 ·「'+kws.join(' ')+'」· ';/* v316-p：带 id，给「翻出处」用 */
+  /* 点名要某一条（id 或完整标题）：给全文 */
+  const q9=String(q).trim(),nt9=t=>String(t||'').replace(/[《》「」"'“”\s]/g,'').toLowerCase(),want9=(/^id[:：]\s*(\S+)$/i.exec(q9)||[])[1];
+  const one=want9?docs.filter(d=>d.id===want9):docs.filter(d=>d.ti&&nt9(d.ti)===nt9(q9));
+  if(want9&&!one.length)return{ok:true,label:lab9+'无命中',response:'没有这个 id 的记忆，或它对你不可见。'};
+  if(one.length&&one.length<=3)return{ok:true,label:lab9+'命中 '+one.length+' 条',response:one.map(d=>tag9(d)+(d.x.length>6000?d.x.slice(0,6000)+'…（太长，后面略）':d.x)+end9(d)).join('\n'),hits:one.map(d=>({id:d.id,t:d.t||''}))};
+  /* 按「一小段话里同时说到几个关键词」排：长存档什么词都沾一点，不能因此排到前面 */
+  const K=kws.map(k=>{const t=k.toLowerCase(),g=[];if(/^[\u4e00-\u9fff]{3,}$/.test(t))for(let i9=0;i9+2<=t.length;i9++)g.push(t.slice(i9,i9+2));const T=terms.find(x=>x.t===t);return{t,g,w:(T&&T.idf)||0}}).filter((k,i9,L)=>L.findIndex(x=>x.t===k.t)===i9);
+  const hit9=(h,k)=>{if(h.indexOf(k.t)!==-1)return 1;if(!k.g.length)return 0;const f=k.g.filter(x=>h.indexOf(x)!==-1).length/k.g.length;return f>=0.5?f*0.6:0};
+  let hits=[];
+  docs.forEach(d=>{const b9=bm(d);if(!(b9>0))return;
+    const head=d.lt+' '+d.lh,ss=(d.body.match(/[^。！？!?；;\n]+[。！？!?；;]*["”』」）)]*\n*/g)||[d.body]),low=ss.map(x=>x.toLowerCase());
+    let n=-1,cov=0;for(let i9=0;i9<Math.max(1,ss.length);i9++){const win=low.slice(i9,i9+3).join('');let v=0,c=0;K.forEach(k=>{const h=Math.max(hit9(head,k),hit9(win,k));if(h){v+=h*k.w;c++}});if(v>n){n=v;cov=c}}
+    if(cov)hits.push({n:(n+0.1*Math.min(b9,9))*(d.old?0.5:1),cov,d,ss,low})});
   hits.sort((a,b)=>b.n-a.n);
-  const top=hits.slice(0,8);
-  if(!top.length)return{ok:true,label:'检索记忆库 ·「'+kws.join(' ')+'」· 无命中',response:'检索范围：对你可见的记忆库条目与你的记忆档案。没有命中的条目。'};
-  const CAP=20000;let used=0,dropped=0;const lines=[];
-  const shown=[];top.forEach(h=>{const line='· ['+h.src+'] '+h.x+(h.old?' [已过时]':'')+((h.src==='记忆库'&&h.id)?'（id:'+h.id+'）':'');/* v316-p：带 id，给「翻出处」用 */if(used+line.length<=CAP||!lines.length){lines.push(line);used+=line.length;shown.push(h)}else dropped++});
-  if(dropped)lines.push('（另有 '+dropped+' 条命中因超出单次回传上限未展示，可换更精确的关键词再检索）');
-  return{ok:true,label:'检索记忆库 ·「'+kws.join(' ')+'」· 命中 '+top.length+' 条',response:lines.join('\n'),hits:shown.filter(h=>h.id).map(h=>({id:h.id,t:h.t||''}))};/* v316-p：hits＝这次回想到的条目，给 Gazing Back 计数；回传给 TA 的文字一字不变 */
+  if(!hits.length)return{ok:true,label:lab9+'无命中',response:'检索范围：对你可见的记忆库条目与你的记忆档案。没有命中的条目。'};
+  const best9=hits[0],all9=hits.length;
+  hits=hits.filter(h=>h.n>=best9.n*0.5&&h.cov>best9.cov/2).slice(0,5);if(!hits.length)hits=[best9];
+  /* 长的只给相关几句 */
+  let cut9=false;
+  const show9=h=>{const d=h.d;if(d.x.length<=300||h.ss.length<3)return d.x.length>1500?(cut9=true,d.x.slice(0,600)+'…（节选）'):d.x;
+    const sc=h.low.map(x=>K.reduce((v,k)=>v+hit9(x,k)*k.w,0)),mx=Math.max.apply(null,sc),pick={};let used=0;
+    if(mx>0)sc.map((v,i9)=>({v,i9})).filter(x=>x.v>=mx*0.4).sort((a,b)=>b.v-a.v||a.i9-b.i9).forEach(x=>{const L=h.ss[x.i9].length;if(used&&used+L>240)return;pick[x.i9]=1;used+=L});else pick[0]=pick[1]=1;/* 只有标题或标签对上：给开头 */
+    let o='',last=-1;h.ss.forEach((x,i9)=>{if(!pick[i9])return;o+=(i9>last+1?'…':'')+x.trim().slice(0,400);last=i9});if(last<h.ss.length-1)o+='…';cut9=true;
+    return(d.ti?d.ti+'：':'')+o+'（节选，全文 '+d.body.length+' 字）'};
+  const lines=hits.map(h=>tag9(h.d)+show9(h)+end9(h.d));
+  if(all9>hits.length)lines.push('（另有 '+(all9-hits.length)+' 条对得没这么准，没有列出；没找到想要的，可以换更具体的词，比如当时的物件、地点、人名）');
+  if(cut9)lines.push('（要看某一条的全文：<ws_mem_search q="id:那条的 id"/>）');
+  return{ok:true,label:lab9+'命中 '+hits.length+' 条',response:lines.join('\n'),hits:hits.map(h=>({id:h.d.id,t:h.d.t||''}))};/* v316-p：hits＝这次回想到的条目，给 Gazing Back 计数；*/
 }
 
 async function _ibBlogWriteExecM(cfg,op){
