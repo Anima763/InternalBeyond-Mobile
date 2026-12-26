@@ -399,3 +399,10 @@ test('第二位：两位同一时刻到点，日志和花费都在；第一位�
   mockApi((u, o) => o.headers.Authorization === 'Bearer k2' ? reply('<rest/>') : new Response('no', { status: 500 }));
   await runCron(env, at('2027-01-05T09:03:00Z')); assert.deepEqual((await call(env, '/log')).log.map(x => [x.fid, x.result]), [['f2', 'pass'], ['f1', 'error']]);
 });
+
+test('窗外：两位、几次之间都不重复，看完一批才从最早的重来', async () => {
+  const env = mkEnv(), win = Array.from({ length: 12 }, (_, i) => ({ title: '词' + i, text: '内容' + i })), a = sync(), b = sync(); a.snapshot.win = b.snapshot.win = win; b.snapshot = { ...b.snapshot, fid: 'f2' };
+  await call(env, '/sync', a); await call(env, '/sync2', b); mockApi(() => reply('<rest/>'));
+  for (const p of ['/wake', '/wake2', '/wake', '/wake2', '/wake']) await call(env, p, {});
+  const W = (await call(env, '/log')).log.map(r => r.win).reverse(); assert.equal(new Set(W.slice(0, 4).flat()).size, 12); assert.deepEqual([...W[4]].sort(), [...W[0]].sort());
+});

@@ -38,7 +38,7 @@ async function wikiPool(){
   var ac=new AbortController(),t=setTimeout(function(){ac.abort()},5000);
   try{var r=await fetch('https://zh.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=random&grnnamespace=0&grnlimit=20&prop=extracts%7Cinfo%7Cpageprops&exintro=1&explaintext=1&exlimit=20&ppprop=disambiguation&variant=zh-cn',{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer'});
     if(!r.ok)throw 0;
-    var L=(((await r.json()).query||{}).pages||[]).filter(function(p){return p.title&&!p.pageprops&&!/列表$/.test(p.title)}).map(function(p){var x=String(p.extract||'').replace(/\s+/g,' ').trim();return{title:p.title,n:p.length||0,text:x.length>200?x.slice(0,200)+'…':x}}).filter(function(p){return p.text.length>=30}).sort(function(a,b){return b.n-a.n}).slice(0,12).map(function(p){return{title:p.title,text:p.text}});/* 太短的词条没什么可看，先留写得完整的 */
+    var L=(((await r.json()).query||{}).pages||[]).filter(function(p){return p.title&&!p.pageprops&&!/列表$/.test(p.title)}).map(function(p){var x=String(p.extract||'').replace(/\s+/g,' ').trim();return{title:p.title,n:p.length||0,text:x.length>200?x.slice(0,200)+'…':x}}).filter(function(p){return p.text.length>=30}).sort(function(a,b){return b.n-a.n}).slice(0,16).map(function(p){return{title:p.title,text:p.text}});/* 太短的词条没什么可看，先留写得完整的 */
     if(L.length<3)throw 0;S.wiki={at:Date.now(),list:L}}
   catch(e){S.wiki={at:Date.now()-68400000,list:w.list}}/* 一小时后再试 */
   finally{clearTimeout(t)}save();return S.wiki.list}

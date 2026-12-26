@@ -273,7 +273,7 @@ async function wake(env, kind, slot, key, two = '') {   // two：第二位。只
     rec.model = s.api.model; rec.fid = s.fid;
     const plan = await env.KV.get('plan' + two, 'json'), use = await usageNow(env, plan, two), pages = await readPages(env, s.fid);
     s.health = two ? null : await lastHealth(env).catch(() => null); if (two) s.pal = null;
-    const waiting = (await inbox(env)).filter(x => x.fid === s.fid), past = (await readLog(env)).filter(r => r.fid === s.fid), rd = two ? { conf: null, books: [], list: [], ask: [], show: [], fresh: [], changed: false, err: '' } : await reading(env, s, t0), win = windowOf(s, t0), mk = o => buildPrompt(s, waiting, kind, t0, past, pages, { ...o, rd, win });
+    const waiting = (await inbox(env)).filter(x => x.fid === s.fid), log = await readLog(env), past = log.filter(r => r.fid === s.fid), rd = two ? { conf: null, books: [], list: [], ask: [], show: [], fresh: [], changed: false, err: '' } : await reading(env, s, t0), win = windowOf(s, t0, log.flatMap(r => arr(r.win))), mk = o => buildPrompt(s, waiting, kind, t0, past, pages, { ...o, rd, win });
     const prompt = mk({}), est = estimate(s, prompt), web = !!(plan && plan.web) && canWeb(s) && webOk(use, est);
     const max = est + OUT_MAX, maxCost = cost(use, est, OUT_MAX);
     const charge = async (tin, tout, steps = 0, extra = false, price = null) => {   // price：朋友那边的单价，只算钱，不占 TA 每天的 token
@@ -649,9 +649,10 @@ function ago(ms) {
   return h < 48 ? h + ' 小时' : Math.floor(h / 24) + ' 天';
 }
 /* 窗外：IB 每天从维基百科随机取一批词条随资料同步来，每次醒来从里面抽几条 */
-function windowOf(s, now) {
+function windowOf(s, now, shown = []) {   // shown：两位最近看过的标题，新的在前。没看过的先给；都看过了，才从最久以前的开始重复
   const L = (Array.isArray(s.win) ? s.win : []).filter(x => x && typeof x.title === 'string' && typeof x.text === 'string' && x.title && x.text).slice(0, 20);
-  return mix(L, Math.floor(now / 1000) ^ 0x5bd1e995).slice(0, WINDOW_N).map(x => ({ title: x.title.slice(0, 60), text: x.text.slice(0, 220) }));
+  const old = x => { const i = shown.indexOf(x.title.slice(0, 60)); return i < 0 ? 1e9 : i; };
+  return mix(L, Math.floor(now / 1000) ^ 0x5bd1e995).sort((a, b) => old(b) - old(a)).slice(0, WINDOW_N).map(x => ({ title: x.title.slice(0, 60), text: x.text.slice(0, 220) }));
 }
 /* 选项每次换个顺序；同一次醒来里不变 */
 function mix(list, seed) {
