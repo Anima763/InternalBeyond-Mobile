@@ -31,7 +31,8 @@ function apiOf(cfg){
   if(fmt==='openai'&&_zpM(cfg,url))url=_oaiUrlM(url);
   return {fmt:fmt,url:url,model:(cfg.model||prov.model||'').trim(),key:cfg.apiKey||''}}
 /* 朋友：只带名字、朋友自己的人设和接口，不带任何聊天和记忆 */
-function palOf(){var c=S.pal&&S.pal.fid!==S.fid&&cfgOf(S.pal.fid);return c&&c.apiKey?{fid:c.id,name:cfgName(c),sys:String(c.systemPrompt||''),price:S.pal.price,api:apiOf(c)}:null}
+/* 第二位正好是第一位的朋友时，两位互为朋友：谁醒来都能找对方 */
+function palOf(id){var P=S.two&&id===S.two.fid?(S.pal&&S.pal.fid===id?{fid:S.fid,price:S.price}:null):S.pal,c=P&&P.fid!==id&&cfgOf(P.fid);return c&&c.apiKey?{fid:c.id,name:cfgName(c),sys:String(c.systemPrompt||''),price:P.price,api:apiOf(c)}:null}
 /* 窗外：每天随机取一批维基百科词条，和聊天无关；请求里没有任何个人资料，取不到就用上一批 */
 async function wikiPool(){
   var w=S.wiki||{at:0,list:[]};if(Date.now()-w.at<72000000)return w.list;
@@ -50,16 +51,16 @@ async function snapshot(cfg){
   try{c=await _hbCtxFor(cfg,recent.slice(-6).map(function(m){return m.text}).join('\n').slice(-800),{noInstr:true})}finally{window._ibMemSelM=keep}
   return {fid:cfg.id,name:cfgName(cfg),user:(about&&about.name)||'',tz:Intl.DateTimeFormat().resolvedOptions().timeZone,at:Date.now(),
     lastTs:all.length?all[all.length-1].timestamp:0,sys:c.sys||'',tail:[c.tail,await calText(cfg)].filter(Boolean).join('\n\n'),recent:recent,
-    api:apiOf(cfg),pal:palOf(),win:await wikiPool()}}
+    api:apiOf(cfg),pal:palOf(cfg.id),win:await wikiPool()}}
 async function sync(two){
   var W=two?S.two:S,cfg=cfgOf(W.fid);if(!cfg)throw new Error('先选一位 TA');
   if(!cfg.apiKey)throw new Error('这位 TA 还没填 API Key');
-  var snap=await snapshot(cfg),ret;if(two)snap.pal=null;
+  var snap=await snapshot(cfg),ret;
   try{ret=await api(two?'/sync2':'/sync',{plan:{on:true,times:W.times,tz:snap.tz,since:W.since,budget:S.budget,monthly:S.monthly,price:W.price,web:!!S.web},snapshot:snap})}catch(e){throw two&&/没有这个接口/.test(e.message)?new Error('管家还是旧版，等云端更新完再叫醒第二位'):e}
   if(ret.pages===0||ret.views===0||ret.chats===0){var bk=await book(),mine=bk.by[cfg.id]||[],vs=(bk.views||{})[cfg.id]||[],cs=(bk.chats||{})[cfg.id]||[];if((ret.pages===0&&mine.length)||(ret.views===0&&vs.length)||(ret.chats===0&&cs.length))await api('/pages',{fid:cfg.id,list:mine,views:vs,chats:cs.slice(-20)})}/* 停用过或换了新管家：把本机留着的工作区放回去 */
   var lm=await dbLastByFriend(cfg.id);W.mark=mark(cfg,(lm&&lm.timestamp)||0,await calText(cfg));W.syncAt=Date.now();save();return ret}
 function mark(cfg,ts,cal){var h=0;for(var i=0;i<cal.length;i++)h=(h*31+cal.charCodeAt(i))|0;/* 日历改了、换了一天，也要重新同步 */
-  var f=palOf();return [f?[f.fid,f.name,f.api.model,f.api.url,f.api.key.length,f.sys.length].join():'',cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length,h].join('|')}
+  var f=palOf(cfg.id);return [f?[f.fid,f.name,f.api.model,f.api.url,f.api.key.length,f.sys.length].join():'',cfg.id,ts,cfg.model,cfg.endpoint,String(cfg.systemPrompt||'').length,h].join('|')}
 async function autoSync(gap){
   if(!S.on||busy||_sending)return;
   busy=true;try{for(var i=0;i<(S.two?2:1);i++){var W=i?S.two:S;if(Date.now()-(W.syncAt||0)<gap)continue;
@@ -116,7 +117,8 @@ window._ibButlerSysM=function(cfg){try{
   if(!S.on||!cfg||cfg._group||!isMe(cfg.id)||!BK)return '';var L=(BK.by[cfg.id]||[]).slice().sort(function(a,b){return b.at-a.at}),V=viewsNow(cfg.id).filter(function(v){return v.vec.length}).slice(0,3),vt=V.length?'【你对一起读的书说过的看法】\n'+V.map(function(v){return '《'+v.book+'》「'+v.text.slice(0,120)+'」你写的：'+v.vec.map(function(x){return x.text.slice(0,300)}).join('；后来：')}).join('\n'):'',C=chatsNow(cfg.id)[0];if(C)vt=(vt?vt+'\n\n':'')+'【你和'+C.pal+'最近一次聊天】'+when(C.at)+'，'+C.pal+'是对方介绍给你的朋友，也是一个 AI；记录对方看得到。\n'+C.turns.slice(-6).map(function(t){return (t.p?C.pal:'你')+'：'+t.text.slice(0,200)}).join('\n');if(!L.length)return vt;
   return '【你的工作区】这是你被定时唤醒时，自己写在本子里的东西；对方平时只看到页名，也可以点开看全文。想聊就聊，不想提也没关系；聊天时不能往里写。\n目录：'+L.slice(0,10).map(function(p){return '「'+p.title+'」'}).join('')+(L.length>10?'等 '+L.length+' 页':'')+'\n最近写的「'+L[0].title+'」：'+L[0].text.slice(0,400)+(L[0].text.length>400?'…':'')+(vt?'\n\n'+vt:'')}catch(e){return ''}};
 function when(t){var d=new Date(t);return (d.getMonth()+1)+'月'+d.getDate()+'日 '+hm(t)}
-function chatsNow(f){return (((BK&&BK.chats)||{})[f||S.fid]||[]).slice().sort(function(a,b){return b.at-a.at})}
+/* 从这一位的角度看：自己起头的，加上对方起头、找自己聊的 */
+function chatsNow(f){f=f||S.fid;var C=(BK&&BK.chats)||{},me=nameOf(f),L=(C[f]||[]).slice();ids().forEach(function(o){if(o!==f)(C[o]||[]).forEach(function(c){if(c.pal===me)L.push(Object.assign({},c,{pal:nameOf(o),by:o,turns:c.turns.map(function(t){return Object.assign({},t,{p:t.p?0:1})})}))})});return L.sort(function(a,b){return b.at-a.at})}
 function viewsNow(f){var a=((BK&&BK.views)||{})[f||S.fid]||[],t=function(v){return Math.max(v.at,v.vec.length?v.vec[v.vec.length-1].at:0)};return a.slice().sort(function(x,y){return t(y)-t(x)})}
 /* ── 书房：你的书、划线、想法，和 TA 说过的看法。内容每次从微信读书现取，不另存 ── */
 var LIB=null,ONE=null,LT='marks',LF='',HUE={1:'#e0737a',2:'#9a83d8',3:'#5e9bd6',4:'#5fae7d',5:'#d9a547'};
@@ -213,8 +215,9 @@ async function subscribe(){
 var HT='log';
 function hubTab(t){HT=t;el('bkh-log').style.display=t==='log'?'':'none';el('bkh-pal').style.display=t==='pal'?'':'none';if(t==='pal')paintPal();el('bt-card').style.display=t==='set'?'':'none';el('bkh').querySelectorAll('[data-t]').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)})}
 function openHub(t){try{drawer(false)}catch(e){}if(!el('bkh'))return;if(!busy)fill();el('bkh').classList.add('on');hubTab(typeof t==='string'?t:S.on?'log':'set');el('bkh-b').scrollTop=0;if(S.on)loadLog();else el('bkr-loglist').innerHTML='<p class="hint bkl-0">还没启用管家。</p>';book().then(function(){paintPal();if(S.on)return pullPages()}).catch(function(){})}
-function paintPal(){var b=el('bkh-pal');if(!b)return;var L=chatsNow(),me=cfgOf(S.fid)?cfgName(cfgOf(S.fid)):'TA',open={};b.querySelectorAll('details').forEach(function(d){open[d.dataset.id]=d.open});
-  b.innerHTML=L.length?L.map(function(c,i){return '<details class="bkh-d" data-id="'+c.at+'"'+((open[c.at]===undefined?!i:open[c.at])?' open':'')+'><summary><b>'+when(c.at)+'</b><i>和 '+esc(c.pal)+' · '+c.turns.length+' 句</i></summary>'+c.turns.map(function(t){return '<div class="bkl-n'+(t.p?'':' ta')+'"><div><b>'+esc(t.p?c.pal:me)+'</b><i>'+hm(t.at)+'</i></div><p>'+md(t.text)+'</p></div>'}).join('')+'</details>'}).join('')
+function chatsAll(){var L=chatsNow();if(S.two)chatsNow(S.two.fid).forEach(function(c){if(!L.some(function(x){return x.at===c.at}))L.push(Object.assign({},c,{who:nameOf(S.two.fid)}))});return L.sort(function(a,b){return b.at-a.at})}
+function paintPal(){var b=el('bkh-pal');if(!b)return;var L=chatsAll(),me=cfgOf(S.fid)?cfgName(cfgOf(S.fid)):'TA',open={};b.querySelectorAll('details').forEach(function(d){open[d.dataset.id]=d.open});
+  b.innerHTML=L.length?L.map(function(c,i){return '<details class="bkh-d" data-id="'+c.at+'"'+((open[c.at]===undefined?!i:open[c.at])?' open':'')+'><summary><b>'+when(c.at)+'</b><i>'+esc(c.by?c.pal+' 找 '+(c.who||me):(c.who||me)+' 找 '+c.pal)+' · '+c.turns.length+' 句</i></summary>'+c.turns.map(function(t){return '<div class="bkl-n'+(t.p?'':' ta')+'"><div><b>'+esc(t.p?c.pal:c.who||me)+'</b><i>'+hm(t.at)+'</i></div><p>'+md(t.text)+'</p></div>'}).join('')+'</details>'}).join('')
     :'<p class="hint bkl-0">'+(S.pal?'还没聊过。TA 醒来时想聊，就会出现在这里。':'还没给 TA 安排朋友。去「设置」里的「TA 的朋友」选一位。')+'</p>'}
 function shut(){if(el('bkh'))el('bkh').classList.remove('on');['bkp','bkl'].forEach(function(i){if(el(i))el(i).remove()})}
 function route(r){shut();_ibRouteGo(r)}
@@ -238,7 +241,7 @@ function card(){
    +'<div class="card bks">'
    +fold('who','叫醒谁，什么时候',fg('叫醒谁','','<div class="sel"><select id="bkr-fid"></select></div>')+'<div id="bkr-ws"></div><button type="button" class="btn wide" id="bkr-wadd">再加一个时间段</button><p class="hint" id="bkr-wh"></p>')
    +fold('two','再叫醒一位','<p class="hint">另一位 AI 也可以有自己的时间：自己的窗外、自己的工作区，想找你就找你。两位互相看不到对方的聊天和本子；健康、手机记录、照片和书只给上面那位。</p>'+fg('还叫醒谁','先在 IB 里填好钥匙','<div class="sel"><select id="bkr-fid2"></select></div>')+'<div id="bkr-two"><div id="bkr-ws2"></div><button type="button" class="btn wide" id="bkr-wadd2">再加一个时间段</button>'+fg('模型单价','美元，每 100 万 token：输入 输出；和上面那位一起算进每月上限','<input type="text" id="bkr-price2" placeholder="4 20">')+'</div>')
-   +fold('pal','TA 的朋友','<p class="hint">安排一位别家的 AI。TA 醒来时知道朋友在，想聊才聊：一次最多来回 3 次，一周最多 3 次。朋友只看得到 TA 说的话，看不到你们的聊天和记忆。TA 知道聊天记录你能看。</p>'+fg('朋友是谁','先在 IB 里加成好友、填好钥匙','<div class="sel"><select id="bkr-pal"></select></div>')+fg('朋友的单价','美元，每 100 万 token：输入 输出；一起算进每月上限','<input type="text" id="bkr-pprice" placeholder="4 20">'))
+   +fold('pal','TA 的朋友','<p class="hint">安排一位别家的 AI。TA 醒来时知道朋友在，想聊才聊：一次最多来回 3 次，一周最多 3 次。朋友只看得到 TA 说的话，看不到你们的聊天和记忆。TA 知道聊天记录你能看。选的朋友如果也在「再叫醒一位」里，TA 们就互为朋友，谁醒来都能找对方，次数合在一起算。</p>'+fg('朋友是谁','先在 IB 里加成好友、填好钥匙','<div class="sel"><select id="bkr-pal"></select></div>')+fg('朋友的单价','美元，每 100 万 token：输入 输出；一起算进每月上限','<input type="text" id="bkr-pprice" placeholder="4 20">'))
    +fold('cost','额度',fg('每月最多花多少','美元；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','美元，每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
    +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每位每天最多一次，那次搜索和打开网页合计最多四步。只能看，不能登录或发布。只支持 OpenAI 和 Claude 的官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
    +fold('music','音乐','<p class="hint">网易云和 QQ 音乐扫码登录要经过一个中转，管家可以代劳。登录信息会从你自己的 Cloudflare 经过，不会存在那里。接上后去 MUSIC 右上角「＋」登录。</p><div class="bks-r">'+btn('bkr-mon','接上')+btn('bkr-moff','断开')+'</div>')

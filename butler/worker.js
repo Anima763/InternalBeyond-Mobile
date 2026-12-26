@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 22;
+const VERSION = 23;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -265,7 +265,7 @@ async function tickOne(env, now, two) {
 }
 
 /* ── 叫醒 TA ── */
-async function wake(env, kind, slot, key, two = '') {   // two：第二位。只有自己的资料、窗外和工作区；健康、手机记录、照片、划线、朋友聊天都是给第一位的，不带给 TA
+async function wake(env, kind, slot, key, two = '') {   // two：第二位。只有自己的资料、窗外和工作区；健康、手机记录、照片、划线都是给第一位的，不带给 TA
   const t0 = Date.now(), rec = { at: t0, key: (key ? key + (two && ' #2') : 'manual ' + t0), kind, slot, result: 'error', detail: '', model: '' };   // 同一次到点的几次重试共用一个 key
   try {
     const raw = await env.KV.get('snapshot' + two);
@@ -273,7 +273,7 @@ async function wake(env, kind, slot, key, two = '') {   // two：第二位。只
     const s = await unseal(env, raw);
     rec.model = s.api.model; rec.fid = s.fid;
     const plan = await env.KV.get('plan' + two, 'json'), use = await usageNow(env, plan, two), pages = await readPages(env, s.fid);
-    s.health = two ? null : await lastHealth(env).catch(() => null); if (two) s.pal = null;
+    s.health = two ? null : await lastHealth(env).catch(() => null);
     const waiting = (await inbox(env)).filter(x => x.fid === s.fid), log = await readLog(env), past = log.filter(r => r.fid === s.fid), rd = two ? { conf: null, books: [], list: [], ask: [], show: [], fresh: [], changed: false, err: '' } : await reading(env, s, t0), win = windowOf(s, t0, log.flatMap(r => arr(r.win))), mk = o => buildPrompt(s, waiting, kind, t0, past, pages, { ...o, rd, win });
     const prompt = mk({}), est = estimate(s, prompt), web = !!(plan && plan.web) && canWeb(s) && webOk(use, est) && use.used + est + WEB_OUT <= use.budget;
     const max = est + OUT_MAX, maxCost = cost(use, est, OUT_MAX);
@@ -306,7 +306,7 @@ async function wake(env, kind, slot, key, two = '') {   // two：第二位。只
       const look = seen.length > 0 && (kind === 'manual' || await env.KV.get('lookday') !== today) && use.cost + maxCost * 2 <= use.monthly;
       const np = two || await env.KV.get('photohold') ? 0 : (await photoKeys(env)).length, album = use.cost + maxCost * 2 + cost(use, np * PHOTO_TOK, 0) <= use.monthly ? np : 0;
       const books = rd.fresh.length > 0 && (kind === 'manual' || await env.KV.get('bookday') !== today) && use.cost + maxCost * 2 <= use.monthly;
-      const chats = s.pal ? await readChats(env, s.fid) : [], palMax = s.pal ? PAL_ROUNDS * (cost(s.pal, 4000, PAL_OUT) + cost(use, tokens(s.sys || '') + 4000, PAL_OUT)) : 0;
+      const own = s.pal ? await readChats(env, s.fid) : [], chats = s.pal ? [...own, ...flip(s.pal.fid ? await readChats(env, s.pal.fid) : [], s)].sort((a, b) => a.at - b.at) : [], palMax = s.pal ? PAL_ROUNDS * (cost(s.pal, 4000, PAL_OUT) + cost(use, tokens(s.sys || '') + 4000, PAL_OUT)) : 0;
       const pal = s.pal && chats.filter(c => c.at > t0 - 6048e5).length < PAL_WEEK && paced(use, maxCost + palMax)
         && (kind === 'manual' || (!chats.some(c => local(s.tz, c.at).day === today) && !await env.KV.get('palhold'))) ? { name: s.pal.name, last: chats[chats.length - 1] } : null;
       rec.win = await seal(env, win.map(x => x.title));   // 窗外放了哪几条：只给你在日志里看，不写进给 TA 的过往记录
@@ -327,7 +327,7 @@ async function wake(env, kind, slot, key, two = '') {   // two：第二位。只
       }
       let { parts, note } = r, talk = null; const { writes, next } = r;
       if (pal && r.friend) {
-        talk = await chatPal(env, s, chats, r.friend, charge, t0 + (kind === 'manual' ? 90000 : 480000));
+        talk = await chatPal(env, s, chats, own, r.friend, charge, t0 + (kind === 'manual' ? 90000 : 480000));
         if (talk.turns.length > 1) rec.chat = talk.turns.length; else await env.KV.put('palhold', '1', { expirationTtl: 21600 });   // 朋友没接上话：歇几个小时再提，免得每次白花钱
         parts = parts.concat(talk.parts).slice(0, 3); note = talk.note || note;
       }
@@ -363,7 +363,9 @@ async function wake(env, kind, slot, key, two = '') {   // two：第二位。只
   return rec;
 }
 /* ── 和朋友聊：朋友只看得到 TA 说的话，看不到人设、记忆和你们的聊天。一来一回地问，TA 不接话就结束 ── */
-async function chatPal(env, s, chats, first, charge, until) {
+/* 对方也会醒来的话，对方起头的那几次也是你们聊过的：换成从 TA 这边看 */
+function flip(L, s) { return L.filter(c => c.pal === s.name).map(c => ({ ...c, pal: s.pal.name, turns: c.turns.map(t => ({ ...t, p: t.p ? 0 : 1 })) })); }
+async function chatPal(env, s, chats, own, first, charge, until) {
   const f = s.pal, at0 = Date.now(), turns = [{ p: 0, text: first, at: at0 }], res = { turns, writes: [], parts: [], note: '', err: '' };
   const clock = () => '现在是 ' + new Intl.DateTimeFormat('zh-CN', { timeZone: s.tz, dateStyle: 'full', timeStyle: 'short' }).format(new Date()) + '（你们那位朋友的当地时间）。';
   const last = chats[chats.length - 1], lines = (L, a, b) => L.map(t => (t.p ? b : a) + '：' + t.text).join('\n\n');
@@ -391,7 +393,7 @@ async function chatPal(env, s, chats, first, charge, until) {
   } catch (e) { res.err = errText(e); }
   if (turns.length > 1) try { await new Promise(ok => setTimeout(ok, env.FAST ? 0 : 1100)); await saveChat(); } catch (e) { res.err = res.err || errText(e); }
   return res;
-  async function saveChat() { await env.KV.put('chats:' + s.fid, await seal(env, [...chats, { at: at0, pal: f.name, model: f.api.model, turns }].slice(-PAL_KEEP))); }
+  async function saveChat() { await env.KV.put('chats:' + s.fid, await seal(env, [...own, { at: at0, pal: f.name, model: f.api.model, turns }].slice(-PAL_KEEP))); }
 }
 /* ── 健康小结：快捷指令把「查找健康样本」的结果原样送来（一行一条），在这里算成几句话，原始数据不留 ── */
 /* 音乐中转：浏览器不能直接访问网易云和 QQ 音乐的登录接口，由这里转一道。什么都不存；请求头的写法照 IB 说明书里的中转代码 */

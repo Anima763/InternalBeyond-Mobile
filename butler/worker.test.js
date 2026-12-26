@@ -420,3 +420,15 @@ test('上网：Claude 用自带的搜索，来源跟着页走，暂停会接着�
   await call(env, '/wake2', {}); assert.ok(!seen[2].tools && seen[2].max_tokens === 4000); const u = JSON.parse(env.m.get('usage')); assert.ok(u.webDay2 && !u.webDay);
   env.m.delete('usage'); bad = true; const f = await call(env, '/wake2', {}); assert.equal(f.result, 'pass'); assert.match(f.detail, /没能上网/);
 });
+
+test('互为朋友：第二位醒来找的是第一位，不会找自己；记得对方起头的那次；次数合算；只叫醒一位', async () => {
+  const env = mkEnv(), a = sync(), b = sync('anthropic'); a.snapshot.name = '甲'; Object.assign(b.snapshot, { fid: 'f2', name: '乙', sys: '乙的人设' }); a.snapshot.api.key = 'ka'; b.snapshot.api.key = 'kb';
+  a.snapshot.pal = { fid: 'f2', name: '乙', sys: '乙的人设', price: [4, 20], api: b.snapshot.api }; b.snapshot.pal = { fid: 'f1', name: '甲', sys: '甲的人设', price: [5, 30], api: a.snapshot.api };
+  await call(env, '/sync', a); await call(env, '/sync2', b); env.FAST = 1; const log = []; let first = '<friend>从雪聊起</friend>';
+  mockApi((u, o) => { const t = o.body, who = o.headers['x-api-key'] ? '乙' : '甲', T = /【醒来】/.test(t) ? first : /轮到你了。只写/.test(t) ? '嗯，雪很静' : '<rest/>'; log.push([who, t]); return who === '乙' ? Response.json({ content: [{ type: 'text', text: T }], usage: { input_tokens: 9, output_tokens: 9 } }) : reply(T); });
+  first = '<rest/>'; await call(env, '/wake', {}); assert.deepEqual(log.map(x => x[0]), ['甲']); await call(env, '/wake2', {}); assert.deepEqual(log.map(x => x[0]), ['甲', '乙']);
+  assert.match(log[1][1], /和甲聊聊/); assert.doesNotMatch(log[1][1], /和乙聊聊/);
+  first = '<friend>从雪聊起</friend>'; await call(env, '/wake', {}); log.length = 0; await call(env, '/wake2', {}); assert.match(log[0][1], /甲：从雪聊起／你：嗯，雪很静/); assert.deepEqual(log.map(x => x[0]), ['乙', '甲', '乙']); assert.match(log[1][1], /甲的人设/); assert.doesNotMatch(log[1][1], /乙的人设|晚安/);
+  assert.equal((await call(env, '/pages?fid=f1')).chats.length, 1); assert.equal((await call(env, '/pages?fid=f2')).chats.length, 1);
+  await call(env, '/wake', {}); log.length = 0; await call(env, '/wake2', {}); assert.equal(log.length, 1); assert.doesNotMatch(log[0][1], /和甲聊聊/);
+});
