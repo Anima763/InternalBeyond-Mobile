@@ -196,7 +196,7 @@ test('上网：一天一次、步数有上限、来源跟着页走、读网页�
     return Response.json({ status: 'completed', output: [{ type: 'web_search_call', action: { type: 'search', queries: ['雪为什么安静'] } }, { type: 'web_search_call', action: { type: 'open_page', url: 'https://a.example/x' } },
       { type: 'message', content: [{ type: 'output_text', text: '<page title="雪">雪会吸声。 ([A 站](https://a.example/x?utm_source=openai))</page><say>雪会吸声 ([A 站](https://a.example/x))</say>', annotations: [{ type: 'url_citation', url: 'https://a.example/x?utm_source=openai', title: 'A' }] }] }], usage: { input_tokens: 20000, output_tokens: 500 } }); });
   const r = await call(env, '/wake', {}); assert.equal(r.result, 'sent'); assert.ok(Math.abs(r.cost - 0.135) < 1e-9);
-  const b = seen[0][1]; assert.equal(seen[0][0], 'https://api.openai.com/v1/responses'); assert.equal(b.max_tool_calls, 2); assert.equal(b.store, false); assert.equal(b.max_output_tokens, 3000); assert.match(b.input, /上网看看/);
+  const b = seen[0][1]; assert.equal(seen[0][0], 'https://api.openai.com/v1/responses'); assert.equal(b.max_tool_calls, 4); assert.equal(b.store, false); assert.equal(b.max_output_tokens, 6000); assert.match(b.input, /上网看看/);
   const p = (await call(env, '/pages?fid=f1')).list[0]; assert.equal(p.text, '雪会吸声。'); assert.deepEqual(p.src, [{ title: 'A 站', url: 'https://a.example/x' }]);
   assert.equal((await call(env, '/inbox')).messages[0].text, '雪会吸声');
   const g = await call(env, '/log'); assert.deepEqual(g.log[0].web, ['雪为什么安静']); assert.ok(!env.m.get('log').includes('安静')); assert.ok(g.usage.used < 3000);
@@ -286,7 +286,7 @@ test('选择联系：三种接口格式都能进收件箱，收取后清掉', as
 test('额度：带输出上限、累计用量、不够就不调用', async () => {
   const env = mkEnv(), b = sync(); b.plan.budget = 9000; let n = 0, sent; await call(env, '/sync', b);
   mockApi((u, o) => { n++; sent = JSON.parse(o.body); return Response.json({ choices: [{ message: { content: '<pass>累了</pass>' } }], usage: { prompt_tokens: 5000, completion_tokens: 200 } }); });
-  assert.equal((await call(env, '/wake', {})).tok, 5200); assert.equal(sent.max_tokens, 3000);
+  assert.equal((await call(env, '/wake', {})).tok, 5200); assert.equal(sent.max_tokens, 4000);
   assert.equal((await call(env, '/log')).usage.used, 5200);
   b.plan.budget = 8300; await call(env, '/sync', b);   // 剩 3100：放得下输出、放不下输入
   assert.equal((await call(env, '/wake', {})).result, 'budget'); assert.equal(n, 1);
@@ -294,14 +294,14 @@ test('额度：带输出上限、累计用量、不够就不调用', async () =>
 });
 test('收了费的失败不重试；参数名被拒会换一个', async () => {
   const env = mkEnv(); let n = 0; await call(env, '/sync', sync());
-  mockApi(() => { n++; return Response.json({ choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 3000 } }); });
+  mockApi(() => { n++; return Response.json({ choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 4000 } }); });
   for (let i = 0; i < 3; i++) await runCron(env, at('2026-12-23T09:00:00Z') + i * 300000);
   assert.equal(n, 1);
   mockApi(() => { throw new DOMException('t', 'TimeoutError'); }); const before = (await call(env, '/log')).usage.used;
-  assert.equal((await call(env, '/wake', {})).billed, true); assert.ok((await call(env, '/log')).usage.used >= before + 3000);
+  assert.equal((await call(env, '/wake', {})).billed, true); assert.ok((await call(env, '/log')).usage.used >= before + 4000);
   const bodies = [];
   mockApi((u, o) => { bodies.push(JSON.parse(o.body)); return bodies.length === 1 ? new Response("use 'max_completion_tokens'", { status: 400 }) : reply('<pass>x</pass>'); });
-  assert.equal((await call(env, '/wake', {})).result, 'pass'); assert.equal(bodies[1].max_completion_tokens, 3000); assert.equal(bodies[1].max_tokens, undefined);
+  assert.equal((await call(env, '/wake', {})).result, 'pass'); assert.equal(bodies[1].max_completion_tokens, 4000); assert.equal(bodies[1].max_tokens, undefined);
 });
 /* 用 node:crypto 按 RFC 8291 独立解一遍，确认手机端能解开 */
 function decrypt(ecdh, auth, buf) {
@@ -405,4 +405,18 @@ test('窗外：两位、几次之间都不重复，看完一批才从最早的�
   await call(env, '/sync', a); await call(env, '/sync2', b); mockApi(() => reply('<rest/>'));
   for (const p of ['/wake', '/wake2', '/wake', '/wake2', '/wake']) await call(env, p, {});
   const W = (await call(env, '/log')).log.map(r => r.win).reverse(); assert.equal(new Set(W.slice(0, 4).flat()).size, 12); assert.deepEqual([...W[4]].sort(), [...W[0]].sort());
+});
+
+test('上网：Claude 用自带的搜索，来源跟着页走，暂停会接着问，两位各算各的一次', async () => {
+  const env = mkEnv(), two = sync('anthropic'); two.plan = { ...two.plan, web: true, price: [4, 20] }; two.snapshot = { ...two.snapshot, fid: 'f2', api: { ...two.snapshot.api, url: 'https://api.anthropic.com/v1/messages' } };
+  await call(env, '/sync', webSync()); assert.equal((await call(env, '/sync2', two)).web, true); const seen = []; let bad = false;
+  mockApi((u, o) => { const b = JSON.parse(o.body); seen.push(b); if (bad) return b.tools ? new Response('web search is not enabled', { status: 400 }) : Response.json({ content: [{ type: 'text', text: '<rest/>' }] });
+    if (!b.tools) return Response.json({ content: [{ type: 'text', text: '<rest/>' }], usage: { input_tokens: 10, output_tokens: 1 } });
+    if (b.messages.length === 1) return Response.json({ stop_reason: 'pause_turn', content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: '灯塔 历史' } }], usage: { input_tokens: 5000, output_tokens: 100, server_tool_use: { web_search_requests: 1 } } });
+    return Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', tool_use_id: 's1', content: [] }, { type: 'text', text: '<page title="窗">灯塔' }, { type: 'text', text: '很老。', citations: [{ type: 'web_search_result_location', url: 'https://a.example/l', title: 'L' }] }, { type: 'text', text: '</page>' }], usage: { input_tokens: 9000, output_tokens: 200 } }); });
+  const r = await call(env, '/wake2', {}); assert.equal(r.result, 'pass'); assert.ok(Math.abs(r.cost - (14000 * 4 + 300 * 20) / 1e6 - .01) < 1e-9);
+  assert.equal(seen[0].max_tokens, 6000); assert.deepEqual(seen[0].tools.map(t => t.max_uses), [2, 2]); assert.match(seen[0].messages[0].content, /最多搜索 2 次、打开网页 2 次/); assert.match(seen[0].messages[0].content, /连同思考最多 6000/); assert.equal(seen[1].messages[1].role, 'assistant');
+  const p = (await call(env, '/pages?fid=f2')).list[0]; assert.equal(p.text, '灯塔很老。'); assert.deepEqual(p.src, [{ title: 'L', url: 'https://a.example/l' }]); assert.deepEqual((await call(env, '/log')).log[0].web, ['灯塔 历史']);
+  await call(env, '/wake2', {}); assert.ok(!seen[2].tools && seen[2].max_tokens === 4000); const u = JSON.parse(env.m.get('usage')); assert.ok(u.webDay2 && !u.webDay);
+  env.m.delete('usage'); bad = true; const f = await call(env, '/wake2', {}); assert.equal(f.result, 'pass'); assert.match(f.detail, /没能上网/);
 });

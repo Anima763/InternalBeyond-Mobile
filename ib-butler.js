@@ -55,7 +55,7 @@ async function sync(two){
   var W=two?S.two:S,cfg=cfgOf(W.fid);if(!cfg)throw new Error('先选一位 TA');
   if(!cfg.apiKey)throw new Error('这位 TA 还没填 API Key');
   var snap=await snapshot(cfg),ret;if(two)snap.pal=null;
-  try{ret=await api(two?'/sync2':'/sync',{plan:{on:true,times:W.times,tz:snap.tz,since:W.since,budget:S.budget,monthly:S.monthly,price:W.price,web:!two&&!!S.web},snapshot:snap})}catch(e){throw two&&/没有这个接口/.test(e.message)?new Error('管家还是旧版，等云端更新完再叫醒第二位'):e}
+  try{ret=await api(two?'/sync2':'/sync',{plan:{on:true,times:W.times,tz:snap.tz,since:W.since,budget:S.budget,monthly:S.monthly,price:W.price,web:!!S.web},snapshot:snap})}catch(e){throw two&&/没有这个接口/.test(e.message)?new Error('管家还是旧版，等云端更新完再叫醒第二位'):e}
   if(ret.pages===0||ret.views===0||ret.chats===0){var bk=await book(),mine=bk.by[cfg.id]||[],vs=(bk.views||{})[cfg.id]||[],cs=(bk.chats||{})[cfg.id]||[];if((ret.pages===0&&mine.length)||(ret.views===0&&vs.length)||(ret.chats===0&&cs.length))await api('/pages',{fid:cfg.id,list:mine,views:vs,chats:cs.slice(-20)})}/* 停用过或换了新管家：把本机留着的工作区放回去 */
   var lm=await dbLastByFriend(cfg.id);W.mark=mark(cfg,(lm&&lm.timestamp)||0,await calText(cfg));W.syncAt=Date.now();save();return ret}
 function mark(cfg,ts,cal){var h=0;for(var i=0;i<cal.length;i++)h=(h*31+cal.charCodeAt(i))|0;/* 日历改了、换了一天，也要重新同步 */
@@ -230,7 +230,7 @@ function card(){
    +fold('two','再叫醒一位','<p class="hint">另一位 AI 也可以有自己的时间：自己的窗外、自己的工作区，想找你就找你。两位互相看不到对方的聊天和本子；健康、手机记录、照片和书只给上面那位。</p>'+fg('还叫醒谁','先在 IB 里填好钥匙','<div class="sel"><select id="bkr-fid2"></select></div>')+'<div id="bkr-two"><div id="bkr-ws2"></div><button type="button" class="btn wide" id="bkr-wadd2">再加一个时间段</button>'+fg('模型单价','美元，每 100 万 token：输入 输出；和上面那位一起算进每月上限','<input type="text" id="bkr-price2" placeholder="4 20">')+'</div>')
    +fold('pal','TA 的朋友','<p class="hint">安排一位别家的 AI。TA 醒来时知道朋友在，想聊才聊：一次最多来回 3 次，一周最多 3 次。朋友只看得到 TA 说的话，看不到你们的聊天和记忆。TA 知道聊天记录你能看。</p>'+fg('朋友是谁','先在 IB 里加成好友、填好钥匙','<div class="sel"><select id="bkr-pal"></select></div>')+fg('朋友的单价','美元，每 100 万 token：输入 输出；一起算进每月上限','<input type="text" id="bkr-pprice" placeholder="4 20">'))
    +fold('cost','额度',fg('每月最多花多少','美元；只管自主活动，到了就停，下月继续','<input type="text" id="bkr-monthly" inputmode="decimal" placeholder="10">')+fg('每天最多用多少 token','不够就不叫醒','<input type="text" id="bkr-budget" inputmode="numeric" placeholder="40000">')+fg('模型单价','美元，每 100 万 token：输入 输出，用来估算花费','<input type="text" id="bkr-price" placeholder="5 30">'))
-   +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每天最多一次，那次最多两步（搜索或打开网页）。只能看，不能登录或发布。只支持 OpenAI 官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
+   +fold('web','上网','<div class="tog"><div class="tog-m"><div class="tog-t">让 TA 上网</div><div class="tog-s">每位每天最多一次，那次搜索和打开网页合计最多四步。只能看，不能登录或发布。只支持 OpenAI 和 Claude 的官方接口；本月花得偏快时会先停。</div></div><div class="sw2" id="bkr-web"></div></div>')
    +fold('music','音乐','<p class="hint">网易云和 QQ 音乐扫码登录要经过一个中转，管家可以代劳。登录信息会从你自己的 Cloudflare 经过，不会存在那里。接上后去 MUSIC 右上角「＋」登录。</p><div class="bks-r">'+btn('bkr-mon','接上')+btn('bkr-moff','断开')+'</div>')
    +fold('health','健康小结','<p class="hint">由 iPhone 的快捷指令送来，只留最近一次，TA 醒来时能看到。</p><div class="bks-r">'+btn('bkr-hcopy','复制地址')+btn('bkr-hclear','删除')+'</div>')
    +fold('seen','手机记录','<p class="hint">打开某个 App 时记一笔名字和时间。快捷指令加了截屏的话，每天最多随机截两张，在手机上转成文字再送来，图片不上传。TA 知道有这份记录，想看才会看到，每天最多翻一次；截到的字看过就删，其余三天后消失。</p>'+fg('App 名字','每个 App 一个地址','<input type="text" id="bkr-app" autocapitalize="off" autocomplete="off">')+'<div class="bks-r">'+btn('bkr-scopy','复制地址')+btn('bkr-slist','看看记了什么')+btn('bkr-snext','试截一张')+btn('bkr-sclear','清空')+'</div>')
@@ -354,10 +354,10 @@ async function enable(){
   S=next;try{ret=await sync()}catch(e){S=was;throw e}
   S.on=true;var ret2=null,err2='';if(two)try{ret2=await sync(true)}catch(e){S.two=was.two||null;err2='\n'+nameOf(f2)+' 那边没存上：'+e.message}
   if(off2)try{await api('/off2',{})}catch(e){if(!/没有这个接口/.test(e.message)){S.two=was.two;err2='\n没能停掉第二位：'+e.message}}
-  save();fill();var nm=cfgName(cfgOf(fid));return !times.length?'已同步。不会自动叫醒 '+nm+'，想叫的时候去「唤醒记录」点一下。':'已同步。接下来每天'+(keep?' '+times.join('、')+' 会叫醒 '+nm:win.filter(function(w){return w.n}).map(function(w){return '在 '+w.a+' 到 '+w.b+' 之间随机 '+w.n+' 次'}).join('，')+'，叫醒 '+nm)+'。'+(ret2?'\n'+nameOf(f2)+'：'+(two.times.length?two.win.filter(function(w){return w.n}).map(function(w){return w.a+' 到 '+w.b+' 之间随机 '+w.n+' 次'}).join('，'):'只在你手动叫的时候醒')+'；每次最多约 $'+ret2.maxCost.toFixed(2)+'。':'')+err2+usageLine(ret,times.length,budget)}
+  save();fill();var nm=cfgName(cfgOf(fid));return !times.length?'已同步。不会自动叫醒 '+nm+'，想叫的时候去「唤醒记录」点一下。':'已同步。接下来每天'+(keep?' '+times.join('、')+' 会叫醒 '+nm:win.filter(function(w){return w.n}).map(function(w){return '在 '+w.a+' 到 '+w.b+' 之间随机 '+w.n+' 次'}).join('，')+'，叫醒 '+nm)+'。'+(ret2?'\n'+nameOf(f2)+'：'+(two.times.length?two.win.filter(function(w){return w.n}).map(function(w){return w.a+' 到 '+w.b+' 之间随机 '+w.n+' 次'}).join('，'):'只在你手动叫的时候醒')+'；每次最多约 $'+ret2.maxCost.toFixed(2)+(ret2.web?'，上网的那次最多约 $'+ret2.webCost.toFixed(2):'')+'。':'')+err2+usageLine(ret,times.length,budget)}
 function usageLine(r,n,b){if(!r||!r.est)return '\n云端管家还是旧版，额度暂时不生效。';
   var max=r.est+r.outMax;return '\n每次最多约 '+max+' token，'+n+' 次最多约 '+max*n+'；每日上限 '+b+(max*n>b?'，后面几次可能因为额度不够而不叫醒。':'。')
-  +(r.web===undefined?'':r.web?'\n上网已开：上网的那次最多约 $'+r.webCost.toFixed(2)+'。':S.web?'\n上网没开：这位 TA 用的不是 OpenAI 官方接口。':'')
+  +(r.web===undefined?'':r.web?'\n上网已开：上网的那次最多约 $'+r.webCost.toFixed(2)+'。':S.web?'\n上网没开：这位 TA 用的不是 OpenAI 或 Claude 的官方接口。':'')
   +(r.usage&&r.maxCost?'\n每次最多约 $'+r.maxCost.toFixed(2)+'；本月自主活动约 $'+r.usage.cost.toFixed(2)+' / $'+r.usage.monthly+'。':'')}
 function fill(){
   sw2(el('bkr-on'),S.on);sw2(el('bkr-web'),S.web);el('bkr-url').value=S.url;el('bkr-token').value=S.token;paintWins([].concat(S.win||oldWin()));/* 以前只有一段时存的是单个 */el('bkr-wh').textContent=S.win||!S.on?'每次的具体时刻当天随机，几次之间会错开。选 0 次就只在你手动叫的时候醒。':'现在还是固定时间：'+S.times.join('、')+'。改了上面再保存，就变成随机。';el('bkr-budget').value=S.budget;el('bkr-monthly').value=S.monthly;el('bkr-price').value=S.price.join(' ');
