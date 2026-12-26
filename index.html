@@ -12797,6 +12797,13 @@ async function _memRerankM(J,q,opt,rr,tmo,pr,mems){
     return{judgePick:{ids:ids,why:why,ms:Date.now()-t0,top:sc[0].s,kind:'rerank',all:all}};
   }catch(e){return Object.assign({judgeFallback:(e&&(e.name==='AbortError'||/abort/i.test(String(e.message||''))))?'重排超时':'重排出错'},K)}
 }
+function _judgeWhyM(e){const t=String((e&&e.message)||e||''),c=(t.match(/\b([45]\d\d)\b/)||[])[1]||'';
+  if(/invalid_prompt|usage polic|content.?(policy|filter)|flagged|safety/i.test(t))return '内容被服务商拦下';
+  if(/insufficient_quota|billing|quota/i.test(t))return '余额或额度不足';
+  if(c==='429'||/rate.?limit/i.test(t))return '服务商太忙';
+  if(c&&c[0]==='5')return '服务商故障 '+c;
+  if(/failed to fetch|load failed|network|网络/i.test(t))return '断网';
+  return c||t.replace(/\s+/g,' ').slice(0,12)||'原因不明'}
 async function _memJudgeM(mems,cfg,q,opt,msgs,qxm){
   try{
     const pr=IBMem.build(mems,cfg.id,false,undefined,q,Object.assign({},opt,{record:false,judgeProbe:true}));const _qxj=(qxm&&qxm.qx&&qxm.qx.need!==false)?qxm.qx:null;const prq=_qxj?IBMem.build(mems,cfg.id,false,undefined,q,Object.assign({},opt,{qx:_qxj,qvec:qxm.qvec||opt.qvec,vecDeg:qxm.qvec?!!qxm.vecDeg:opt.vecDeg,record:false,judgeProbe:true})):pr;const J=prq&&prq.judge;
@@ -12809,12 +12816,12 @@ async function _memJudgeM(mems,cfg,q,opt,msgs,qxm){
     const user='这一句：'+String(q||'').replace(/\s+/g,' ').slice(0,300)+'\n'+(prev?('前面几句：\n'+prev+'\n'):'')+'\n候选记忆（编号｜日期｜标题｜概述｜正文开头）：\n'+J.menu.map((c,i)=>(i+1)+'｜'+c.d+'｜'+c.t+'｜'+c.s+'｜'+c.b).join('\n')+'\n\n这些候选是按字面和意思粗捞的，常有不相关的。分两种情况判断——这一句落在一件具体的事上：只挑讲那同一件事的候选，同一个人的别的事不算，只有人名对上也不算（句子在说修东西、改设置，就别挑这个人的私事）；这一句只是提到某个人或某样东西、没落到哪件事：挑讲这个人或这样东西本身的，有话题卡就挑话题卡。只是话题沾边或用词相近的不算，拿不准不挑。最多 3 条，按相关从强到弱；这一句只是寒暄、纯情绪，既没落在哪件事上、也没提到具体的人或东西，一条不挑。候选里标「主题…（共N条）」的是话题卡：这一句泛泛提到该话题时可以挑。why 写撞在哪一点（人名、事件、物件）。只输出 JSON：{"pick":[{"n":编号,"why":"十字以内的理由"}]}';
     const clean=Object.assign({},jc,{systemPrompt:'',streaming:false,thinkingEnabled:false,promptCache:false,webSearch:false});
     const ac=new AbortController(),t0=Date.now(),tm=setTimeout(()=>{try{ac.abort()}catch(e){}},tmo);
-    let r=null;try{r=await callAI(clean,[{role:'user',content:user}],'你是记忆筛选员，只输出 JSON。',()=>{},ac.signal,{maxTokens:600,_noThink:true,_quick:true})}finally{clearTimeout(tm)}
+    let r=null;const _ask9=()=>callAI(clean,[{role:'user',content:user}],'你是记忆筛选员，只输出 JSON。',()=>{},ac.signal,{maxTokens:600,_noThink:true,_quick:true});try{try{r=await _ask9()}catch(e){if(ac.signal.aborted||!/太忙|服务商|断网/.test(_judgeWhyM(e)))throw e;await new Promise(k=>setTimeout(k,700));r=await _ask9()}}finally{clearTimeout(tm)}/* 一时太忙或断了一下：在 8 秒内再问一次 */
     const mt=String((r&&r.t)||'').match(/\{[\s\S]*\}/);if(!mt)return{judgeFallback:'判官没按格式答'};
     let o=null;try{o=JSON.parse(mt[0])}catch(e){return{judgeFallback:'判官没按格式答'}}
     const ids=[],why={};(Array.isArray(o&&o.pick)?o.pick:[]).forEach(p=>{const c=J.menu[(parseInt(p&&p.n,10)||0)-1];if(c&&ids.indexOf(c.id)<0&&ids.length<3){ids.push(c.id);why[c.id]=String((p&&p.why)||'').replace(/\s+/g,' ').slice(0,20)}});
     return{judgePick:{ids:ids,why:why,ms:Date.now()-t0}};
-  }catch(e){return{judgeFallback:(e&&(e.name==='AbortError'||/abort/i.test(String(e.message||''))))?'判官超时':'判官出错'}}
+  }catch(e){return{judgeFallback:(e&&(e.name==='AbortError'||/abort/i.test(String(e.message||''))))?'判官超时':('判官出错：'+_judgeWhyM(e))}}
 }
 function _judgeTxtM(j){j=String(j||'');return /^(判官|重排)/.test(j)?j:'判官 '+j}
 function _coldHashM(t){let h=5381,g=0;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);h=((h*33)^c)>>>0;g=(g*31+c)>>>0}return h.toString(36)+g.toString(36)+t.length.toString(36)}
@@ -27663,7 +27670,8 @@ function line(m,fid,mode,head){var t=textOf(m),meta=fmtDateP(m)||'';/* v317-p：
   return '- '+h+(m.title||'无标题')+(meta?'（'+meta+'）':'')+'：'+(t.sm?t.sm+' ｜ ':'')+t.body+(m.resolved===false?' [未解决]':'')+(m.supersededBy?' [已过时]':'')}
 /* 节省上下文：①这条的原文还在前面几轮带过的内容里（追加式历史会留着），只指一下，不再念一遍；②长记忆只给和这句话有关的几句，其余让 TA 用记忆库检索去翻。明说「还记得」时照给全文，挑不出相关句子也照给全文 */
 var PART_MIN=300,PART_MAX=240;
-function thrift(m,fid,mode,opt,idx,forced,words,hush){if(hush&&sensOf(m)){var kp=(String(m.content||'').match(/[^。！？!?\n]+[。！？!?]*["”』」）)]*\n*/g)||[]).filter(function(x){return !SENS_RE.test(x)}).join('');m=Object.assign({},m,{content:kp,summary:SENS_RE.test(String(m.summary||''))?'':m.summary})}var full=line(m,fid,mode),t=textOf(m),seen=String(opt.seen||'');
+function hushOf(m,hush){if(!hush||!sensOf(m))return m;var kp=(String(m.content||'').match(/[^。！？!?\n]+[。！？!?]*["”』」）)]*\n*/g)||[]).filter(function(x){return !SENS_RE.test(x)}).join('');return Object.assign({},m,{content:kp,summary:SENS_RE.test(String(m.summary||''))?'':m.summary})}/* 只略去亲密的那几句：给 TA 的与给判官看的都一样 */
+function thrift(m,fid,mode,opt,idx,forced,words,hush){m=hushOf(m,hush);var full=line(m,fid,mode),t=textOf(m),seen=String(opt.seen||'');
   if(!t.body)return full;
   var head='- '+authorTag(m,fid)+(m.title||'无标题')+(fmtDateP(m)?'（'+fmtDateP(m)+'）':''),tail=(m.resolved===false?' [未解决]':'')+(m.supersededBy?' [已过时]':'');
   if(seen&&seen.indexOf(t.body)!==-1)return head+'：（全文在前面想起过，还在上文里）'+tail;
@@ -27711,7 +27719,7 @@ function core(mems,fid,isGroup,gme,userMsg,opt){opt=opt||{};var now=Date.now();
   var skip=!forced&&trivial(raw);hit.skip=skip?1:0;hit.forced=forced?1:0;hit.q=String(raw||'').slice(0,80);var QS=QX||((opt.qxs&&typeof opt.qxs==='object')?opt.qxs:null);if(QS)hit.qw={need:QS.need===false?0:1,t:String(QS.topic||'').slice(0,40),k:(QS.kws||[]).slice(0,5),p:(Array.isArray(QS.probes)?QS.probes:[]).slice(0,4).map(function(x){return String(x).slice(0,40)}),ms:QS.ms|0,sh:(QX||opt.qxMenu)?0:1};if(QX&&QX.need===false&&!skip&&!forced&&!parseWindow(raw,now)){skip=true;hit.skip=1;hit.route='搜索单：没有具体的事'}
   var Q5=null,vz=null,zS=null,csAll={},vlow={},vlowA={},vetd={};/* v331-p 规则五～七用 */
   /* 名字不单独当理由：句里还在说别的事时，别的 AI 的名字不开门（只提到名字、没说别的，照旧）；亲密内容只在眼前聊到时才给，摘要存档里只略去那几句 */
-  var WHO=whoOf(opt.who),bare9=WHO?String(raw).toLowerCase().replace(WHO,' '):raw,nameOff=!!WHO&&bare9!==String(raw).toLowerCase()&&(function(){var z=q5(bare9);return !!(z.big.length||z.al.length)})();
+  var WHO=whoOf(opt.who),bare9=WHO?String(raw).toLowerCase().replace(WHO,' '):raw,nameOff=!!WHO&&bare9!==String(raw).toLowerCase()&&(function(){var z=q5(bare9),rest=bare9.replace(/[^a-z0-9\u4e00-\u9fff]/g,'');return !!(z.big.length||z.al.length)||(rest.length>4&&!/(怎么样|怎样|咋样|是谁|哪位|什么样|近况|还好吗|干嘛|干什么|做什么)/.test(rest))})();/* 剩下的字多、又不是在问这个人（「知道你没有在想 X」），也算顺口提到 */
   var hush=opt.around!=null&&!SENS_RE.test(String(userMsg||'')+'\n'+String(opt.around));
   var seats=[],drop=[],newCard=null,remind=[],amSeats=[],amRecent=[],amNear=[],gaze=null,hopFrom=[];/* v342-p：amRecent＝3 轮内给过的档案候选；amNear＝档案里差一点的 */
   var winIds=opt.winIds||null,winFrom=(opt.winFrom>0)?opt.winFrom:0;
@@ -27754,11 +27762,11 @@ function core(mems,fid,isGroup,gme,userMsg,opt){opt=opt||{};var now=Date.now();
     var seatN=(opt.seat>=1&&opt.seat<=SEAT_CAP)?(opt.seat|0):SEAT_CAP;/* v317-p：每位 TA 的「每轮最多想起」只许往少调；强制召回仍是 FORCE_CAP */var cap=forced?FORCE_CAP:seatN,rho=forced?FORCE_RHO:RHO;
     var jp=(opt.judgePick&&Array.isArray(opt.judgePick.ids))?opt.judgePick:null;/* v317-p：判官 */
     if(opt.judgeProbe){var top0=passed[0],pw={};passed.forEach(function(p){pw[String(p.m.id)]=p.why});var menu9=order.slice().sort(function(a,b){return cand[b].rrf-cand[a].rrf}).map(function(id){return cand[id]}).filter(function(c){return c&&!inWin(c.d.m)}).slice(0,15);
-      var tpm9=topicsOf();judgeInfo={gray:passed.length>=6||!!(top0&&vecs&&String(top0.why).indexOf('向量')===0&&top0.vec<tau+0.1),need:!!(passed.length||relaxed.length||forced||Object.keys(vlow).length||Object.keys(vetd).length||tpm9.length),menu:menu9.map(function(c){var m9=c.d.m,tx=textOf(m9);return{id:String(m9.id),d:fmtDateP(m9),t:String(m9.title||'无标题').slice(0,30),s:tx.sm.slice(0,60),b:tx.body.slice(0,150),b3:tx.body.slice(0,300),g:pw[String(m9.id)]||''}}).concat(tpm9.map(function(tq){return{id:'tp_'+tq.t,d:tq.sp,t:('主题「'+tq.t+'」（共 '+tq.n+' 条）').slice(0,40),s:('最近：'+tq.rc).slice(0,120),b:'',b3:'',g:'常提主题'}}))}}
+      var tpm9=topicsOf();judgeInfo={gray:passed.length>=6||!!(top0&&vecs&&String(top0.why).indexOf('向量')===0&&top0.vec<tau+0.1),need:!!(passed.length||relaxed.length||forced||Object.keys(vlow).length||Object.keys(vetd).length||tpm9.length),menu:menu9.map(function(c){var m9=hushOf(c.d.m,hush),tx=textOf(m9);return{id:String(m9.id),d:fmtDateP(m9),t:String(m9.title||'无标题').slice(0,30),s:tx.sm.slice(0,60),b:tx.body.slice(0,150),b3:tx.body.slice(0,300),g:pw[String(m9.id)]||''}}).concat(tpm9.map(function(tq){return{id:'tp_'+tq.t,d:tq.sp,t:('主题「'+tq.t+'」（共 '+tq.n+' 条）').slice(0,40),s:('最近：'+tq.rc).slice(0,120),b:'',b3:'',g:'常提主题'}}))}}
     if(jp){var byP={};passed.forEach(function(p){byP[String(p.m.id)]=p});jp.ids.forEach(function(id){if(nameOff&&jp.kind!=='rerank'&&jp.why&&nameWhy(jp.why[String(id)],WHO))return;if(String(id).indexOf('tp_')===0){if(topicSeats.length)return;var tq8=topicOf(String(id).slice(3));if(tq8){var jw8=jp.why&&jp.why[String(id)];topicSeats.push({tq:tq8,why:jw8?((jp.kind==='rerank'?'':'判官：')+jw8):'判官'})}return}/* v349-p：判官挑了主题卡 */var p=byP[String(id)];if(!p){var c9=cand[id]||cand[String(id)];if(!c9){var d9=dOf(id);if(d9&&!excl[d9.m.id])c9={d:d9,rrf:0,lex:0,vec:0,z:0}}/* v513-p：判官挑中的不在这一遍的候选里（菜单是带着搜索单出的）也入席 */if(c9&&!inWin(c9.d.m)){var m9=c9.d.m,b9=vecs?(c9.rrf/(rmax||1)):(c9.lex/smax);p={m:m9,why:'判官',base:b9,score:b9*factors(m9,st,turn,win,now),vec:c9.vec||0,lex:c9.lex||0,z:c9.z||0,cs:(c9.vec>=tau)?c9.vec:0};byP[String(id)]=p}}/* v348-p：判官挑中门外的也入席 */if(p&&seats.length<cap&&seats.indexOf(p)===-1){var cl=clash(p);if(cl){drop.push({p:p,r:cl});return}var jw=jp.why&&jp.why[String(id)];if(jw)p.why=(jp.kind==='rerank'?'':'判官：')+jw;seats.push(p)}});var jk=(jp.kind==='rerank')?'重排':'判官';hit.judge=jk+' 挑了 '+seats.length+' 条'+((jp.top>0||jp.ms>0)?'（'+[jp.top>0?'最高 '+jp.top.toFixed(2):'',jp.ms>0?(jp.ms/1000).toFixed(1)+' 秒':''].filter(Boolean).join(' · ')+'）':'')}
     else{var lmx=0,zmx=0,cmx=0;passed.forEach(function(p){if(p.lex>lmx)lmx=p.lex;if(p.z>zmx)zmx=p.z;if(p.cs>cmx)cmx=p.cs});
       passed.forEach(function(p){var a=(lmx&&p.lex)?p.lex/lmx:0,b=0;if(p.cs)b=zmx?(p.z/zmx):(((cmx-tau)>0.02)?((p.cs-tau)/(cmx-tau)):1);p.rel=Math.max(a,b)});
-      for(var k5=0;k5<passed.length;k5++){if(seats.length>=cap)break;var p5=passed[k5];if(p5.rel<rho){drop.push({p:p5,r:'落差不够'});continue}var cl5=clash(p5);if(cl5){drop.push({p:p5,r:cl5});continue}seats.push(p5)}if(opt.judgeFallback)hit.judge=((opt.judgeKind==='rerank')?'重排 ':'判官 ')+'没用上（'+String(opt.judgeFallback).slice(0,20)+'）'}
+      for(var k5=0;k5<passed.length;k5++){if(seats.length>=cap)break;var p5=passed[k5];if(p5.rel<rho){drop.push({p:p5,r:'落差不够'});continue}var cl5=clash(p5);if(cl5){drop.push({p:p5,r:cl5});continue}seats.push(p5)}if(opt.judgeFallback)hit.judge=((opt.judgeKind==='rerank')?'重排 ':'判官 ')+'没用上（'+String(opt.judgeFallback).slice(0,24)+'）'}
     if(!jp){var fresh=passed.filter(/* v331-p 规则八：新卡不再降门槛，只从过了门的里挑 */function(p){return (now-(p.m.created||0))<7*864e5&&seats.indexOf(p)===-1&&!inWin(p.m)&&!clash(p)});
     if(NEW_CARD&&fresh.length&&!(seatN<SEAT_CAP&&seats.length>=cap)){fresh.sort(function(a,b){return (b.score||b.base)-(a.score||a.base)});newCard=fresh[0]}/* v317-p：「每轮最多想起」调到 1 / 2 条时，新卡只坐空着的席位（原来另占一位：选 1 条会给 2 条）；默认 3 条照旧另占一位 */}
     amSeats.sort(function(a,b){return b.score-a.score});var promoA=null;amRecent.forEach(function(r){if(!promoA||r.score>promoA.score)promoA=r});if(promoA&&amSeats.length&&promoA.score<amSeats[0].score)promoA=null;if(promoA)amSeats.unshift(promoA);amRecent.forEach(function(r){if(r!==promoA)amNear.push({m:r.m,r:'刚给过',p:1})});amSeats.slice(AM_CAP).forEach(function(p){amNear.push({m:p.m,r:'席位满了',p:1})});amSeats=amSeats.slice(0,AM_CAP);
