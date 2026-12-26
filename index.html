@@ -5902,7 +5902,7 @@ self.addEventListener(&#x27;fetch&#x27;,function(e){
           <div class="f-group"><label>近期消息保留条数 <span class="lb-note">（仅「只保留近期」模式）</span></label>
             <div class="sel"><select id="sum-keep"><option value="4">4 条</option><option value="6">6 条</option><option value="10">10 条</option><option value="20">20 条</option><option value="30">30 条</option><option value="60">60 条</option></select></div></div>
           <div class="f-group"><label>摘要篇幅</label>
-            <div class="sel"><select id="sum-win"><option value="60">短（约 700 字）</option><option value="100">中（约 1000 字）</option><option value="200">长（约 1500 字）</option></select></div></div>
+            <div class="sel"><select id="sum-win"><option value="60">短（约 400 字）</option><option value="100">中（约 700 字）</option><option value="200">长（约 1000 字）</option></select></div></div>
         </div>
         <div class="f-group" style="margin-bottom:0"><label>原话窗口拍长 <span class="lb-note">（每次前移的条数，也是提示缓存的台阶；自动＝按上下文条数和缓存价算）</span></label><!-- v322-p：拍长 B，存 _mp.mem.beat；v322-p：自动档缺省 -->
           <div class="sel"><select id="sum-beat"><option value="auto">自动</option><option value="20">20 条</option><option value="30">30 条</option><option value="40">40 条</option><option value="60">60 条</option><option value="90">90 条</option><option value="120">120 条</option><option value="180">180 条</option><option value="240">240 条</option></select></div></div>
@@ -14070,7 +14070,7 @@ async function saveChatSummaryM(cfg,threadId,summary,coveredUpTo,authorInfo,seal
   try{await dbPut('chatSummaries',rec)}catch(e){}
   return rec;
 }
-const SUMMARY_WINDOW_LIMITS_M={60:700,100:1000,200:1500};
+const SUMMARY_WINDOW_LIMITS_M={60:400,100:700,200:1000};
 var _sumWhyM='';/* v263-p：这一次摘要没生成的真因（每次尝试前清空）；「立即更新」按它提示，不再一律「消息不足或 API 不可用」 *//* 本轮：回看窗口新增 200 条 / 1200 字档 */
 function _sumAbortErrM(k,ms){const e=new Error(k==='timeout'?('等了 '+Math.round((ms||0)/1000)+' 秒没有回应，已停下，可以再试一次'):'已停止');e.ibAbort=k;return e}
 function _sumAbortWhyM(e){return (e&&e.ibAbort)?e.message:''}
@@ -14090,10 +14090,11 @@ async function generateSummaryM(cfg,prevSummary,newMessages,charLimit,names,opt)
   let _day9='';
   const _lines9=newMessages.map(m=>{const dy=_dayM(m.timestamp);let pre='';if(dy&&dy!==_day9){pre='—— '+dy+' ——\n';_day9=dy}const hm=_hmM(m.timestamp);return pre+(hm?hm+' ':'')+(m.gift?_giftLineM(m):(((m.role==='user'&&m.nb)?'':((m.role==='user'?uN:_msgNmM(m,aN))+'：'))+String((m.mapRun&&m.mapRun.ctx)?(m.mapRun.ctx+(m.content?('\n'+m.content):'')):((m.fwd&&m.fwd.txt)?(m.fwd.txt+(m.content?('\n'+m.content):'')):(m.content||'')))))});
   /* v597-p：上一行：找邻居聊聊转来的话自己带着抬头，摘要与封章里不冠你的名字 */const _chap9=!!(opt&&opt.chap);const prompt=(opt&&opt.chapNote)?_chapNotePromptM(uN,aN,gp,gN,gMem,LIM,HARD,_lines9,newMessages.length,opt.idx|0,opt.cnt|0,opt.span||''):(opt&&opt.notes&&opt.notes.length)?_chapMergePromptM(uN,aN,gp,gN,gMem,LIM,HARD,prevSummary,opt.notes,opt.span||''):_chap9?_chapPromptM(uN,aN,gp,gN,gMem,LIM,HARD,prevSummary,!!(opt&&opt.prevOld),_lines9,newMessages.length):((gp?('把以下群聊「'+gN+'」的对话压缩成一段记忆摘要，供群里的成员日后回看时快速找回这段相处。之后发给成员的是这段摘要而不是这些原始记录，没写进来的事成员就不再知道。用「'+uN+'」称呼用户，成员一律用各自的名字称呼'+(gMem?('（'+gMem+'）'):'')+'。\n'):('把以下对话压缩成'+aN+'自己的记忆摘要，供'+aN+'日后回看时快速找回这段相处。之后发给'+aN+'的是这段摘要而不是这些原始记录，没写进来的事'+aN+'就不再知道。以'+aN+'的第一人称写，用「'+uN+'」称呼对方。\n'))
-    +'分两部分，中间空一行：\n'
-    +'一、经过：像回忆一段聊天那样按事情顺着讲，连成段落，不列条目、不加小标题，不用「'+uN+'表示」「'+(gp?'某某':'我')+'回应称」这类报告腔。开头一两句点明这段主要聊了哪几件事，之后每件事交代聊的是什么、聊到哪一步（说定了、搁置了、还是留着下次接着聊）；只写明确发生的，不推测、不脑补，情绪、动机与关系变化只在'+(gp?'本人':'对方')+'明确说出时记；留一点血肉——聊到兴头上的玩笑与梗、谈到要紧处'+(gp?'各人':'双方')+'的态度、'+uN+'当时的状态，特别值得记住的话原样引用一两句（加引号）；寒暄、车轱辘话、已经了结且往后用不上的旧话题删掉。\n'
-    +'二、确认下来的：第一行写这段对话的时间（照记录里的日期与时刻，可带深夜、清晨这类时段）和主要在聊什么；之后每条一行，开头标「事实：」（'+(gp?'各人':'双方')+'明确说定、往后都算数的信息与底线）「梗：」（'+(gp?'群里':'你们之间')+'的特定说法与玩笑）「原则：」（说定的相处原则或立场）「话题：」（聊过的话题，没聊完的标明）；没有的类别不写，一条里可以并列几件。\n'
-    +'篇幅 '+LIM+' 字上下，最多不超过 '+HARD+' 字，超出的部分会被截掉：先精简经过里已经了结的旧话题，最后一件事也要交代完整、把句子写完。有旧摘要时把它和新对话整合成一份完整独立的新摘要：有新进展的地方改写，其余照留；「确认下来的」里的条目一直保留，只在新对话明确推翻时才改；同一件事只写一处、以新对话为准；过长就先压缩旧摘要再整合。\n\n'
+    +'写成短笔记，不写成回忆录：\n'
+    +'第一行写这段对话的时间（照记录里的日期，可带深夜、清晨这类时段），接冒号和两三个主要话题，例如「3月2日晚：看房、猫的名字」。\n'
+    +'之后一件事一行，行首用「· 」，句号结尾：直接写事情和结果，或聊到哪一步，一般一句，要紧的事两句。长期有效的约定与底线、'+(gp?'群里':'你们之间')+'的梗、说好下次接着聊的事，行首改用「· 约定：」「· 梗：」「· 没聊完：」，没有就不写。\n'
+    +'取舍：同一件事只写一次；不写过场和来回对答，不用「'+uN+'表示」「'+(gp?'某某':'我')+'回应称」这类报告腔；'+(gp?'本人':'对方')+'明确说出的心情和态度写进那件事里，特别值得记住的话可以原样引用一句（加引号）；只写明确发生的，不推测、不脑补；寒暄、车轱辘话、已经了结且往后用不上的事不写。事情少就写短，不必凑字数。\n'
+    +'篇幅最多 '+LIM+' 字左右，绝不超过 '+HARD+' 字，超出的部分会被截掉，把最后一句写完。有旧摘要时和新对话整合成一份：有新进展的改写，过期的安排删掉，约定、梗与没聊完的事照留，只在新对话明确推翻或聊完时才改。\n\n'
     +(prevSummary?'【旧摘要】\n'+prevSummary+'\n\n':'')
     +(newMessages.length?'【新对话】\n'+_lines9.join('\n'):'【新对话】\n（本次没有新对话——只需把旧摘要压缩到上面的篇幅以内，按上面的取舍，话题与说定的事一件不丢。）')
     +'\n\n直接输出摘要。');/* v322-p：礼物消息按礼物记录口径入摘要 */
