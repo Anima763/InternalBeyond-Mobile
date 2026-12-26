@@ -29,6 +29,16 @@ function apiOf(cfg){
   return {fmt:fmt,url:url,model:(cfg.model||prov.model||'').trim(),key:cfg.apiKey||''}}
 /* 朋友：只带名字、朋友自己的人设和接口，不带任何聊天和记忆 */
 function palOf(){var c=S.pal&&S.pal.fid!==S.fid&&cfgOf(S.pal.fid);return c&&c.apiKey?{fid:c.id,name:cfgName(c),sys:String(c.systemPrompt||''),price:S.pal.price,api:apiOf(c)}:null}
+/* 窗外：每天随机取一批维基百科词条，和聊天无关；请求里没有任何个人资料，取不到就用上一批 */
+async function wikiPool(){
+  var w=S.wiki||{at:0,list:[]};if(Date.now()-w.at<72000000)return w.list;
+  var ac=new AbortController(),t=setTimeout(function(){ac.abort()},5000);
+  try{var r=await fetch('https://zh.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=random&grnnamespace=0&grnlimit=20&prop=extracts%7Cinfo%7Cpageprops&exintro=1&explaintext=1&exlimit=20&ppprop=disambiguation&variant=zh-cn',{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!r.ok)throw 0;
+    var L=(((await r.json()).query||{}).pages||[]).filter(function(p){return p.title&&!p.pageprops&&!/列表$/.test(p.title)}).map(function(p){var x=String(p.extract||'').replace(/\s+/g,' ').trim();return{title:p.title,n:p.length||0,text:x.length>200?x.slice(0,200)+'…':x}}).filter(function(p){return p.text.length>=30}).sort(function(a,b){return b.n-a.n}).slice(0,12).map(function(p){return{title:p.title,text:p.text}});/* 太短的词条没什么可看，先留写得完整的 */
+    if(L.length<3)throw 0;S.wiki={at:Date.now(),list:L}}
+  catch(e){S.wiki={at:Date.now()-68400000,list:w.list}}/* 一小时后再试 */
+  finally{clearTimeout(t)}save();return S.wiki.list}
 async function snapshot(cfg){
   var about=await loadAbout(),seal=cfg.sealTimestamp||0;
   var all=(await dbGetByIndex('chatMessages','byFriend',cfg.id)).filter(function(m){return !m.threadId&&!m.callFold&&!m.mark&&!m.nb&&(m.timestamp||0)>seal&&(m.role==='user'||m.role==='assistant')}).sort(function(a,b){return (a.timestamp||0)-(b.timestamp||0)});
@@ -37,7 +47,7 @@ async function snapshot(cfg){
   try{c=await _hbCtxFor(cfg,recent.slice(-6).map(function(m){return m.text}).join('\n').slice(-800),{noInstr:true})}finally{window._ibMemSelM=keep}
   return {fid:cfg.id,name:cfgName(cfg),user:(about&&about.name)||'',tz:Intl.DateTimeFormat().resolvedOptions().timeZone,at:Date.now(),
     lastTs:all.length?all[all.length-1].timestamp:0,sys:c.sys||'',tail:[c.tail,await calText(cfg)].filter(Boolean).join('\n\n'),recent:recent,
-    api:apiOf(cfg),pal:palOf()}}
+    api:apiOf(cfg),pal:palOf(),win:await wikiPool()}}
 async function sync(){
   var cfg=cfgOf(S.fid);if(!cfg)throw new Error('先选一位 TA');
   if(!cfg.apiKey)throw new Error('这位 TA 还没填 API Key');

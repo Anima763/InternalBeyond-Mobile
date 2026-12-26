@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import worker, { dueSlot, parseReply, applyWrites, webOk, readHealth, whenOf, seenLines, shotDue, encryptPush } from './worker.js';
+import worker, { buildPrompt, dueSlot, parseReply, applyWrites, webOk, readHealth, whenOf, seenLines, shotDue, encryptPush } from './worker.js';
 
 const TOKEN = 'test-token-0123456789';
 function mkEnv() {
@@ -228,6 +228,26 @@ test('密码、加密存储、清空', async () => {
   await call(env, '/erase', {});
   assert.equal(env.m.size, 0);
 });
+test('醒来的说法：不提有没有来消息、记录并列写、选项换顺序、窗外的词条', async () => {
+  const base = sync().snapshot, now = at('2026-12-26T09:03:00Z'), s = { ...base, lastTs: now - 7200000, at: now - 60000 };
+  const past = [{ at: 4, result: 'error', detail: 'x' }, { at: 3, result: 'pass' }, { at: 2, result: 'pass', wrote: [{ title: '雪' }] }, { at: 1, result: 'sent', wrote: [{ title: '海' }], note: '嗯' }];
+  const P = (n = now, o = {}, k = 'cron') => buildPrompt(s, [], k, n, past, { list: [] }, o), p = P(), tail = p.slice(p.indexOf('【醒来】'));
+  assert.ok(!/没有给你发消息|没有发消息|上一次说话/.test(tail)); assert.ok(tail.includes('10:03')); assert.ok(p.includes('上一次说话大约是 2 小时前'));
+  assert.ok(p.includes('在工作区写了「海」，给U发了消息；你记了一句：嗯')); assert.ok(p.includes('] 休息了')); assert.ok(p.includes('] 在工作区写了「雪」\n')); assert.ok(p.includes('] 技术故障')); assert.ok(!p.includes('没有发消息'));
+  const opts = x => x.slice(x.indexOf('什么都不做：')).split('\n').filter(l => l.startsWith('· ')).map(l => l.slice(0, 5)), O = Array.from({ length: 400 }, (_, i) => opts(P(now + i * 61000)));
+  assert.deepEqual(opts(P()), O[0]); assert.ok(O.every(x => x.length === O[0].length && [...x].sort().join() === [...O[0]].sort().join()));
+  for (const f of ['· 找U说', '· 什么都', '· 写点什']) { const n = O.filter(x => x[0] === f).length; assert.ok(n > 40 && n < 160, f + n); }
+  assert.ok(!p.includes('【窗外】')); assert.ok(P(now, { win: [{ title: '银杏', text: '一种树' }] }).includes('- 银杏：一种树'));
+});
+test('窗外：从同步来的一批里抽三条，每次不同；没有就照常醒来', async () => {
+  const env = mkEnv(), S = sync(); let body; S.snapshot.win = Array.from({ length: 12 }, (_, i) => ({ title: '词' + i, text: '介绍'.repeat(300) })).concat([null, { title: 1 }]); await call(env, '/sync', S);
+  mockApi((u, o) => { body = JSON.parse(o.body).messages.map(m => m.content).join('\n'); return reply('<rest/>'); });
+  const got = async t => { const real = Date.now; Date.now = () => t; try { assert.equal((await call(env, '/wake', {})).result, 'pass'); } finally { Date.now = real; } return [...body.slice(body.indexOf('【窗外】'), body.indexOf('【醒来】')).matchAll(/^- (.+?)：/gm)].map(x => x[1]); };
+  const A = []; for (let i = 0; i < 6; i++) A.push(await got(Date.now() + i * 3600000));
+  assert.ok(A.every(x => x.length === 3 && new Set(x).size === 3)); assert.ok(new Set(A.map(String)).size > 3); assert.ok(body.length < 3000);
+  assert.ok(!(await env.KV.get('snapshot')).includes('词1'));
+  S.snapshot.win = []; await call(env, '/sync', S); const r = await call(env, '/wake', {}); assert.equal(r.result, 'pass'); assert.ok(r.detail.includes('没有随机词条')); assert.ok(!body.includes('【窗外】'));
+});
 test('选择不联系：不留消息、不推送、当天不再叫', async () => {
   const env = mkEnv(); let n = 0; await call(env, '/sync', sync());
   mockApi((u, o) => { n++; assert.match(o.body, /由你自己决定/); return reply('<pass/>'); });
@@ -241,7 +261,7 @@ test('醒来的留言：加密存放，你看得到，TA 下次醒来也知道',
   mockApi((u, o) => { body = o.body; return reply('<note>让你多睡会儿</note>'); });
   await call(env, '/wake', {});
   assert.ok(!env.m.get('log').includes('多睡')); assert.equal((await call(env, '/log')).log[0].note, '让你多睡会儿');
-  await call(env, '/wake', {}); assert.match(body, /你没有发消息；你记了一句：让你多睡会儿/);
+  await call(env, '/wake', {}); assert.match(body, /\] 你记了一句：让你多睡会儿/);
   await call(env, '/log'); assert.ok(!env.m.get('log').includes('多睡'));
 });
 test('失败最多试 3 次，不伪造消息，日志不漏 Key', async () => {
