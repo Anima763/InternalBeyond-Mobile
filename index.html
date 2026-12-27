@@ -13671,6 +13671,7 @@ function _effKindM(cfg,fmt,ep,model){var p=String((cfg&&cfg.provider)||'custom')
   if(p!=='custom'&&p!=='openrouter'&&_EFF_LV_M[p])return p;return (p==='custom'||p==='openrouter')?'custom_openai':''}
 function _effPickM(cfg,pa,fmt,ep,model){if(pa&&(pa._noThink||pa._effOff))return '';var v=_effRawM(cfg);if(!v)return '';var L=_EFF_LV_M[_effKindM(cfg,fmt,ep,model)];if(!L)return '';if(_effKindM(cfg,fmt,ep,model)==='glm'&&!_zpEffOkM(model,v))return '';/* v368-p：智谱型号不认的档不发，按型号默认 */for(var i=0;i<L.length;i++){if(L[i][0]===v)return v}return ''}
 function _effRejM(fmt,t){t=String(t||'');if(fmt==='anthropic')return /effort|output_config/i.test(t);if(fmt==='gemini')return /thinking_?level|thinking_?config/i.test(t);return /reasoning_effort|effort|enable_thinking|thinking_budget|thinking/i.test(t)}
+function _oaiNewCapM(ep,model){return /^https:\/\/([a-z]+\.)?api\.openai\.com\//i.test(String(ep||''))&&/^(gpt-([5-9]|\d\d)|o\d)/i.test(String(model||''))}
 function _oaiQuickM(ep,model){return /^https:\/\/([a-z]+\.)?api\.openai\.com\//i.test(String(ep||''))&&/^gpt-(5\.[1-9]|[6-9])/i.test(String(model||''))}
 var _effWarnedM={};
 function _effWarnM(cfg,lv){try{var k=String((cfg&&cfg.id)||'')+'|'+lv;if(_effWarnedM[k])return;_effWarnedM[k]=1;toast('这个模型没接受推理强度「'+lv+'」，这一轮按默认发了；可在独立配置 · 模型行为里改')}catch(e){}}
@@ -13816,7 +13817,7 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
     const msgs=(sys?[{role:'system',content:sys}]:[]).concat(_histFor('openai',hist));
     try{if(pa&&pa._chat&&_apdOnM(cfg)){var _lm9=msgs[msgs.length-1],_lh9=hist[hist.length-1];if(_lm9&&_lm9.role==='user'&&_lh9&&_lh9.id){var _st9=(typeof _lm9.content==='string')?_lm9.content:((Array.isArray(_lm9.content)&&!_lh9._eph)?((_lm9.content.filter(function(p){return p&&p.type==='text'}).pop()||{}).text):null);if(typeof _st9==='string'&&_lh9._sct&&_st9.slice(-_lh9._sct.length)===_lh9._sct)_st9=_st9.slice(0,_st9.length-_lh9._sct.length);if(typeof _st9==='string'){window._ibSentPendM=window._ibSentPendM||{};window._ibSentPendM[String(cfg.id)]={id:_lh9.id,content:_st9,at:Date.now()}}}}}catch(e){}
     const b={model:model,messages:msgs,stream:stream};
-    b.max_tokens=maxT;
+    if(_oaiNewCapM(ep,model))b.max_completion_tokens=maxT;else b.max_tokens=maxT;/* OpenAI 官方的 GPT-5 起 / o 系只认新名字：一次发对，不再先被拒一次 */
     if(pa&&pa._noThink&&!pa._noThinkOff&&_dsThinkOffM(cfg,ep,model))b.thinking={type:'disabled'};
     if(pa&&pa._quick&&!pa._quickOff&&_oaiQuickM(ep,model)){b.reasoning_effort='none';delete b.max_tokens;b.max_completion_tokens=maxT}/* 判官 / 搜索单：OpenAI 官方的推理型号默认会先思考，把几百 token 的上限吃光，答案写不完 */
     try{var _ef=_effPickM(cfg,pa,fmt,ep,model);if(_ef){var _ek=_effKindM(cfg,fmt,ep,model);if(_ek==='qwen'){if(_ef==='off')b.enable_thinking=false;else{b.enable_thinking=true;var _qb={b2k:2048,b8k:8192,b32k:32768}[_ef];if(_qb)b.thinking_budget=_qb}}else if(_ef==='off')b.thinking={type:'disabled'};else b.reasoning_effort=_ef;_effSent=_ef}}catch(e){}
@@ -13871,8 +13872,9 @@ async function callAI(cfg,hist,sys,onDelta,signal,pa){
     if(res.status===400&&/max_tokens|max_completion_tokens/.test(errTxt)&&fmt!=='anthropic'&&fmt!=='gemini'){
       try{
         const b2=JSON.parse(body);delete b2.max_tokens;b2.max_completion_tokens=maxT;
-        res=await _apiPostM(url,headers,JSON.stringify(b2),signal);
+        body=JSON.stringify(b2);
       }catch(e){}
+      res=await _apiPostM(url,headers,body,signal);/* 这一遍断网就如实报断网，不把上一遍的参数报错当成原因 */
     }
     
     if(!res.ok&&(res.status===400||res.status===413||res.status===422||res.status===403)){
