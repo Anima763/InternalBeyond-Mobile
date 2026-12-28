@@ -287,7 +287,7 @@ test('额度：带输出上限、累计用量、不够就不调用', async () =>
   const env = mkEnv(), b = sync(); b.plan.budget = 9000; let n = 0, sent; await call(env, '/sync', b);
   mockApi((u, o) => { n++; sent = JSON.parse(o.body); return Response.json({ choices: [{ message: { content: '<pass>累了</pass>' } }], usage: { prompt_tokens: 5000, completion_tokens: 200 } }); });
   assert.equal((await call(env, '/wake', {})).tok, 5200); assert.equal(sent.max_tokens, 4000);
-  assert.equal((await call(env, '/log')).usage.used, 5200);
+  assert.equal((await call(env, '/log')).usage.used, 5200); assert.deepEqual((await call(env, '/log')).log[0].day, { n: 5200, used: 5200, max: 9000 });
   b.plan.budget = 8300; await call(env, '/sync', b);   // 剩 3100：放得下输出、放不下输入
   assert.equal((await call(env, '/wake', {})).result, 'budget'); assert.equal(n, 1);
   b.plan.budget = 100; assert.equal((await call(env, '/sync', b)).status, 400);

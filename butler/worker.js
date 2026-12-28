@@ -2,7 +2,7 @@
    每 5 分钟醒一次看时间；到了设定的时刻，带上 IB 同步来的资料去叫 TA，由 TA 决定要不要联系你。
    需要：KV 绑定 KV、密钥 BUTLER_TOKEN（至少 16 位，和 IB 里填的一样）、Cron 触发器。
    资料（含 API Key 与聊天片段）用 BUTLER_TOKEN 派生的密钥加密后才写进 KV。 */
-const VERSION = 23;
+const VERSION = 24;
 const GRACE_MIN = 30;   // 到点后 30 分钟内都算这一次（含失败重试）
 const MAX_TRY = 3;
 const LOG_MAX = 40;
@@ -280,7 +280,8 @@ async function wake(env, kind, slot, key, two = '') {   // two：第二位。只
     const charge = async (tin, tout, steps = 0, extra = false, price = null) => {   // price：朋友那边的单价，只算钱，不占 TA 每天的 token
       const c = cost(price ? { price } : use, tin, tout) + steps * WEB_FEE;
       rec.billed = true; rec.tok = (rec.tok || 0) + tin + tout; rec.cost = (rec.cost || 0) + c;   // 收了费的失败不再重试
-      use.used += price ? 0 : extra ? tout : steps ? Math.min(tin, est) + tout : tin + tout; use.cost += c; if (steps) use.webDay = use.day;   // 上网、翻记录多出来的输入只算钱，不占每天的 token，免得少醒一次
+      const n = price ? 0 : extra ? tout : steps ? Math.min(tin, est) + tout : tin + tout; use.used += n; use.cost += c; if (steps) use.webDay = use.day;   // 上网、翻记录多出来的输入只算钱，不占每天的 token，免得少醒一次
+      rec.day = { n: ((rec.day && rec.day.n) || 0) + n, used: use.used, max: use.budget };   // 给你在记录里看：这次算进每天上限的有多少、当天累计到哪
       await env.KV.put('usage', JSON.stringify({ day: use.day, used: two ? use.other : use.used, used2: two ? use.used : use.other, month: use.month, cost: use.cost, webDay: two ? use.otherWeb : use.webDay, webDay2: two ? use.webDay : use.otherWeb }));
     };
     let webFail = '';
