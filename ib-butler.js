@@ -205,7 +205,7 @@ async function openPages(id){
 function hm(t){var d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes())}
 function outcome(r,name){
   var look=(r.looked?'，翻了翻你的手机记录':'')+(r.booked?'，翻了翻你的划线':'')+(r.chat?'，和朋友聊了 '+r.chat+' 句':'')+((r.views||[]).length?'，说了对'+r.views.map(function(v){return '《'+v.book+'》'}).filter(function(x,i,a){return a.indexOf(x)===i}).join('')+'里段落的看法':'')+(r.photos?'，看了你给的 '+r.photos+' 张照片':''),did=(r.wrote||[]).map(function(w){return ({add:'续写了',rewrite:'改写了',new:'新写了'})[w.how]+'「'+w.title+'」'}).join('、');did=look+(r.web?'，上网查了'+(r.web.map(function(q){return '「'+q+'」'}).join('')||'点东西'):'')+(did?'，在工作区'+did:'')+(r.note?'，留了一句：「'+r.note+'」':'');
-  return r.result==='sent'?name+' 醒来，给你发了消息'+did+(r.detail?'（'+r.detail+'）':''):r.result==='pass'?name+' 醒来'+(did||'，休息了一会儿')+(r.detail?'（'+r.detail+'）':''):r.result==='budget'?'额度不够了，没有叫醒 '+name:'技术故障，没能叫醒 '+name+(r.detail?'：'+String(r.detail).slice(0,60):'')}
+  return r.result==='sent'?name+' 醒来，给你发了消息'+did+(r.detail?'（'+r.detail+'）':''):r.result==='pass'?name+' 醒来'+(did||'，休息了一会儿')+(r.detail?'（'+r.detail+'）':''):r.result==='budget'?(/^本月/.test(r.detail||'')?'本月的花费上限到了':/^今天/.test(r.detail||'')?'今天的 token 用得差不多了':'额度不够了')+'，没有叫醒 '+name+(r.detail?'（'+r.detail+'）':''):'技术故障，没能叫醒 '+name+(r.detail?'：'+String(r.detail).slice(0,60):'')}
 function show(cfg,am){try{
   if(!_activeCfg||_activeCfg.id!==cfg.id||_activeThread||_msgs.some(function(x){return x.id===am.id}))return;
   var prev=_msgs[_msgs.length-1]||null;if(prev&&(prev.timestamp||0)>am.timestamp)return;/* 后面已经聊过了：下次打开对话时按时间归位 */
